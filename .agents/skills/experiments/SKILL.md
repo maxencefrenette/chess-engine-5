@@ -29,9 +29,17 @@ Assign each experiment exactly one category based on its deliberate intervention
 
 Changes how self-play trajectories and search labels are produced, including the teacher, search depth, and move sampling.
 
-Required evidence:
-* Train a new model with the new data
-* `mise run eval-model -- gainer "$candidate_dir" --matched-speed`
+Adopt datagen settings when a successor trained on fresh self-play passes non-regression against its teacher.
+
+```sh
+mise run eval-model -- non-regression "$candidate_dir" --matched-speed --set baseline_dir="$teacher_dir"
+```
+
+Promote the successor checkpoint when it passes a gainer against the configured playing baseline. When the teacher is the baseline, a passing gainer satisfies both decisions.
+
+```sh
+mise run eval-model -- gainer "$candidate_dir" --matched-speed
+```
 
 ### Training data usage
 
@@ -110,7 +118,7 @@ Deliberately combines two or more independent changes from Data generation throu
 
 ## Updates
 
-After a successful checkpoint match, set `baseline_dir` in `config/eval-model.toml` to the candidate checkpoint directory. Carry forward winning settings in `config/training.toml` and `config/datagen.toml` where applicable. After a successful search-only match, promote the winning engine settings in `config/engine.toml`.
+When promoting a checkpoint, set `baseline_dir` in `config/eval-model.toml` to the candidate checkpoint directory. Carry forward winning settings in `config/training.toml` and `config/datagen.toml` where applicable. After a successful search-only match, promote the winning engine settings in `config/engine.toml`.
 
 ## Report
 
