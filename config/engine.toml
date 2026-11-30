@@ -1,5 +1,6 @@
 [search]
 exploration = 1.0
+root_exploration = 1.5
 reuse_subtree = true
 first_play = { mode = "parent", reduction = 0.15 }
 pending_value = { mode = "loss", amount = 1.0 }

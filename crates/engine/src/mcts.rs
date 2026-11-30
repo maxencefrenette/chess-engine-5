@@ -69,8 +69,13 @@ impl Tree {
         settings: &SearchSettings,
         root_initial_value: f32,
     ) -> Option<usize> {
+        let exploration = if parent == 0 {
+            settings.root_exploration
+        } else {
+            settings.exploration
+        };
         let parent = &self.nodes[parent];
-        let parent_scale = ((parent.visits + parent.pending).max(1) as f32).sqrt();
+        let parent_scale = exploration * ((parent.visits + parent.pending).max(1) as f32).sqrt();
         let first_play = match settings.first_play {
             FirstPlay::Zero {} => 0.0,
             FirstPlay::Parent { reduction } => {
@@ -111,7 +116,7 @@ impl Tree {
                 PendingValue::Mean {} => -node.value_sum / node.visits as f32,
             }
         };
-        value + settings.exploration * node.prior * parent_scale / (1.0 + visits as f32)
+        value + node.prior * parent_scale / (1.0 + visits as f32)
     }
 
     fn backup(&mut self, path: &[usize], mut value: f32, draw: f32) {
@@ -369,11 +374,25 @@ mod tests {
     fn settings(exploration: f32) -> SearchSettings {
         SearchSettings {
             exploration,
+            root_exploration: exploration,
             first_play: FirstPlay::Zero {},
             pending_value: PendingValue::Loss { amount: 1.0 },
             policy_temperature: 1.0,
             reuse_subtree: true,
         }
+    }
+
+    #[test]
+    fn root_exploration_changes_only_root_selection() {
+        let mut tree = Tree::default();
+        tree.nodes.resize_with(4, Node::default);
+        tree.nodes[2].visits = 1;
+        tree.nodes[2].value_sum = -0.5;
+        tree.nodes[3].prior = 1.;
+        let mut settings = settings(3.);
+        settings.root_exploration = 0.25;
+        assert_eq!(tree.select(0, 2..4, &settings, 0.), Some(2));
+        assert_eq!(tree.select(1, 2..4, &settings, 0.), Some(3));
     }
 
     #[test]

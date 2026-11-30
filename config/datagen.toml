@@ -1,4 +1,4 @@
-model = "/data/chess/chess-engine-5/models/2026.11.29-day/value-sampling/candidate-1.0"
+model = "/data/chess/chess-engine-5/models/2026.11.29-night/feed-forward-width/candidate-256"
 output_dir = "/data/chess/chess-engine-5/training-data"
 device = "cuda"
 total_games = 10000
@@ -13,6 +13,7 @@ cooling = { mode = "after", ply = 45, temperature = 0.5 }
 
 [search]
 exploration = 1.4
+root_exploration = 1.4
 reuse_subtree = true
 first_play = { mode = "zero" }
 pending_value = { mode = "loss", amount = 1.0 }

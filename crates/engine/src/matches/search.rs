@@ -124,6 +124,7 @@ mod tests {
         let visits = [2, 7].map(|n| NonZeroU32::new(n).unwrap());
         let control = SearchSettings {
             exploration: 1.4,
+            root_exploration: 1.4,
             reuse_subtree: true,
             first_play: crate::settings::FirstPlay::Zero {},
             pending_value: crate::settings::PendingValue::Loss { amount: 1.0 },
@@ -132,6 +133,7 @@ mod tests {
         let settings = [
             SearchSettings {
                 exploration: 0.0,
+                root_exploration: 0.0,
                 reuse_subtree: false,
                 ..control
             },

@@ -8,6 +8,8 @@ pub struct EngineConfig {
 pub struct SearchSettings {
     #[range(min = 0.0)]
     pub exploration: f32,
+    #[range(min = 0.0)]
+    pub root_exploration: f32,
     pub reuse_subtree: bool,
     pub first_play: FirstPlay,
     pub pending_value: PendingValue,

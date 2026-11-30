@@ -298,8 +298,9 @@ fn play(
     };
     for (name, search) in ["baseline", "candidate"].into_iter().zip(&settings) {
         println!(
-            "{name} search: exploration={} reuse_subtree={} first_play={:?} pending_value={:?} policy_temperature={}",
+            "{name} search: exploration={} root_exploration={} reuse_subtree={} first_play={:?} pending_value={:?} policy_temperature={}",
             search.exploration,
+            search.root_exploration,
             search.reuse_subtree,
             search.first_play,
             search.pending_value,

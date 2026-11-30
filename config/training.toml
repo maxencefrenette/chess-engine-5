@@ -27,7 +27,7 @@ inference_precision = "bf16"
 width = 64
 heads = 4
 layers = 1
-ffn_width = 128
+ffn_width = 256
 policy_width = 32
 value = { kind = "attention", hidden = 16 }
 

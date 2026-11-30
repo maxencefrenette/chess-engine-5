@@ -212,6 +212,7 @@ pub fn generate(config: &Config, model: &ModelEvaluator) -> Result<PathBuf> {
         "temperature": config.temperature,
         "cooling": config.cooling,
         "exploration": config.search.exploration,
+        "root_exploration": config.search.root_exploration,
         "first_play": config.search.first_play,
         "pending_value": config.search.pending_value,
         "policy_temperature": config.search.policy_temperature,
