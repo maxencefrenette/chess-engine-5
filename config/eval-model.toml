@@ -1,4 +1,4 @@
-baseline_dir = "/data/chess/chess-engine-5/models/2026.11.21-overnight/epochs-with-reused-search-data/epochs-18"
+baseline_dir = "/data/chess/chess-engine-5/models/2026.11.29-day/value-sampling/candidate-1.0"
 opening_book = "UHO_Lichess_4560_v1.epd"
 device = "cuda"
 batch = 256

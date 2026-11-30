@@ -3,7 +3,7 @@ device = "cuda"
 batch_size = 128
 reply_weight = 0.15
 seed = 42
-value_sample_rate = 0.75
+value_sample_rate = 1.0
 root_wdl_fraction = 0.5
 value_loss_weight = 0.6
 
@@ -14,7 +14,7 @@ epochs = 18.0
 
 [optimizer]
 kind = "adamw"
-learning_rate = 0.002
+learning_rate = 0.0028
 beta1 = 0.9
 beta2 = 0.999
 eps = 1e-08
