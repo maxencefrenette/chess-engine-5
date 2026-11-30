@@ -45,9 +45,15 @@ mise run eval-model -- non-regression "$candidate_dir" --matched-speed --set bas
 
 Promote the successor checkpoint when it passes a gainer against the configured playing baseline. When the teacher is the baseline, a passing gainer satisfies both decisions.
 
-```sh
-mise run eval-model -- gainer "$candidate_dir" --matched-speed
-```
+Required evidence: `mise run eval-model -- gainer "$candidate_dir" --matched-speed`
+
+### Data mix
+
+Changes which data sources contribute training examples or their relative proportions. This includes:
+
+* Training on EGTB data
+
+Required evidence: `mise run eval-model -- gainer "$candidate_dir" --matched-speed`
 
 ### Training data usage
 
@@ -57,15 +63,19 @@ Required evidence: `mise run eval-model -- gainer "$candidate_dir" --matched-spe
 
 ### Model architecture
 
-Changes what the shape of the model, which impacts training and inference speed.
+Changes the shape of the model and can affect training and inference speed.
 
 Examples:
 * Model dimension
 * Number of layers
 * FFN width
-* Training at a lower precision data type
+* Changing the training and inference data type precision
+* Input and output representations
 
-Required evidence: `mise run eval-model -- gainer "$candidate_dir"`
+Required evidence:
+
+* `mise run eval-model -- gainer "$candidate_dir"`
+* If inference speed is affected: generate self-play with the candidate, train a successor on it, then make sure the next generation doesn't regress `mise run eval-model -- non-regression "$successor_dir" --matched-speed --set baseline_dir="$candidate_dir"`
 
 ### Model ablation
 
@@ -74,11 +84,16 @@ Same as model architecture changes, but seeks to simplify the model architecture
 Examples:
 * Disabling smolgen
 
-Required evidence: `mise run eval-model -- non-regression "$candidate_dir"`
+Required evidence:
+
+* `mise run eval-model -- non-regression "$candidate_dir"`
+* If inference speed is affected: generate self-play with the candidate, train a successor on it, then make sure the next generation doesn't regress `mise run eval-model -- non-regression "$successor_dir" --matched-speed --set baseline_dir="$candidate_dir"`
 
 ### Learning rule
 
-Changes how predictions and targets produce parameter updates, including optimizers, learning-rate schedules, batch size, adding auxiliary heads.
+Changes how predictions and targets produce parameter updates, including optimizers, learning-rate schedules, batch size, adding auxiliary heads. This includes:
+
+* Training at a lower precision data type without changing the inference precision
 
 Intermediate evidence: Held-out loss is a useful metric to determine if a candidate deserves a full SPRT test.
 Required evidence: `mise run eval-model -- gainer "$candidate_dir" --matched-speed`
@@ -96,7 +111,10 @@ Changes how a trained model's predictions are approximated during play, includin
 Examples:
 * Using an inference kernel that slightly changes numerical outputs
 
-Require evidence: `mise run eval-model -- gainer "$candidate_dir"`
+Required evidence:
+
+* `mise run eval-model -- gainer "$candidate_dir"`
+* Generate self-play with the candidate, train a successor on it, then make sure the next generation doesn't regress `mise run eval-model -- non-regression "$successor_dir" --matched-speed --set baseline_dir="$candidate_dir"`
 
 ### Search
 
