@@ -23,3 +23,9 @@ lower_nelo = -15.0
 upper_nelo = 0.0
 alpha = 0.05
 beta = 0.05
+
+[sprt.data-refresh]
+lower_nelo = -5.0
+upper_nelo = 10.0
+alpha = 0.05
+beta = 0.05

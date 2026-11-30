@@ -25,9 +25,17 @@ Use a gauntlet to compare multiple candidates by their estimated nElo against a 
 
 Assign each experiment exactly one category based on its deliberate intervention. Speed and nElo changes are outcomes and do not determine the category. Supporting implementation work and budget reallocation follow the primary intervention.
 
+### Data refresh
+
+Generate fresh self-play with the current baseline and train its successor using the existing recipe. Promote the successor if it passes the `data-refresh` SPRT against the baseline with bounds of [−5, +10] nElo.
+
+```sh
+mise run eval-model -- data-refresh "$candidate_dir" --matched-speed
+```
+
 ### Data generation
 
-Changes how self-play trajectories and search labels are produced, including the teacher, search depth, and move sampling.
+Changes the self-play recipe, such as teacher selection, search depth, or move sampling.
 
 Adopt datagen settings when a successor trained on fresh self-play passes non-regression against its teacher.
 

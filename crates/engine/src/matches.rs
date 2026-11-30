@@ -70,6 +70,7 @@ impl ActiveGame {
 pub enum Mode {
     Gainer,
     NonRegression,
+    DataRefresh,
     Fixed,
 }
 
@@ -78,6 +79,8 @@ struct SprtPresets {
     gainer: sprt::Config,
     #[serde(rename = "non-regression")]
     non_regression: sprt::Config,
+    #[serde(rename = "data-refresh")]
+    data_refresh: sprt::Config,
 }
 
 #[chess_config::toml_config]
@@ -275,6 +278,7 @@ fn play(
             options.min_passed_gainer_pairs.min(options.max_pairs),
         ),
         Mode::NonRegression => (Some(&options.sprt.non_regression), 0),
+        Mode::DataRefresh => (Some(&options.sprt.data_refresh), 0),
         Mode::Fixed => (None, 0),
     };
     if sprt.as_ref().is_some_and(|sprt| !sprt.validate()) {

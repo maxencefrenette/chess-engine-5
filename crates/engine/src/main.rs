@@ -12,7 +12,7 @@ use chess_engine::{
 const USAGE: &str = "usage: chess-engine [--cuda] <command>
   search MODEL_DIR VISITS [MOVE ...]
   self-play [--config PATH] [--set KEY=VALUE]...
-  eval-model <gainer|non-regression|fixed> CANDIDATE_DIR [--matched-speed] [--config PATH] [--set KEY=VALUE]...
+  eval-model <gainer|non-regression|data-refresh|fixed> CANDIDATE_DIR [--matched-speed] [--config PATH] [--set KEY=VALUE]...
   eval-search <gainer|non-regression|fixed> [--config PATH] [--set candidate.KEY=VALUE] [--set KEY=VALUE]...
   eval-model gauntlet PLAN.toml [--matched-speed] [--config PATH] [--set KEY=VALUE]...
   eval-search gauntlet PLAN.toml [--config PATH] [--set KEY=VALUE]...";
@@ -44,6 +44,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             Some("gainer") => Mode::Gainer,
             Some("non-regression") => Mode::NonRegression,
+            Some("data-refresh") if command == "eval-model" => Mode::DataRefresh,
             Some("fixed") => Mode::Fixed,
             _ => return Err(USAGE.into()),
         };
