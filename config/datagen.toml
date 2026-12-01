@@ -1,15 +1,15 @@
-model = "/data/chess/chess-engine-5/models/2026.11.29-night/feed-forward-width/candidate-256"
+model = "/data/chess/chess-engine-5/models/2026.11.30-refresh-repair/wide-earlier-cooling/successor"
 output_dir = "/data/chess/chess-engine-5/training-data"
 device = "cuda"
-total_games = 10000
+total_games = 12500
 games_per_shard = 500
 batch = 256
 leaves_per_game = 4
 search_threads = 2
-visits_per_move = 1000
+visits_per_move = 800
 seed = 42
 temperature = 1.0
-cooling = { mode = "after", ply = 45, temperature = 0.5 }
+cooling = { mode = "after", ply = 25, temperature = 0.5 }
 
 [search]
 exploration = 1.4

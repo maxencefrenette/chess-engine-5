@@ -1,4 +1,4 @@
-baseline_dir = "/data/chess/chess-engine-5/models/2026.11.29-night/feed-forward-width/candidate-256"
+baseline_dir = "/data/chess/chess-engine-5/models/2026.11.30-refresh-repair/wide-earlier-cooling/successor"
 opening_book = "UHO_Lichess_4560_v1.epd"
 device = "cuda"
 batch = 256
