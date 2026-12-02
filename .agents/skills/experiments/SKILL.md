@@ -27,7 +27,7 @@ Assign each experiment exactly one category based on its deliberate intervention
 
 ### Data refresh
 
-Generate fresh self-play with the current baseline and train its successor using the existing recipe. Promote the successor if it passes the `data-refresh` SPRT against the baseline with bounds of [−5, +10] nElo.
+Generate fresh self-play with the current baseline and train its successor using the existing recipe. Since this doesn't introduce any complexity, we use looser SPRT bounds of [−5, +10] nElo.
 
 ```sh
 mise run eval-model -- data-refresh "$candidate_dir" --matched-speed
@@ -35,15 +35,7 @@ mise run eval-model -- data-refresh "$candidate_dir" --matched-speed
 
 ### Data generation
 
-Changes the self-play recipe, such as teacher selection, search depth, or move sampling.
-
-Adopt datagen settings when a successor trained on fresh self-play passes non-regression against its teacher.
-
-```sh
-mise run eval-model -- non-regression "$candidate_dir" --matched-speed --set baseline_dir="$teacher_dir"
-```
-
-Promote the successor checkpoint when it passes a gainer against the configured playing baseline. When the teacher is the baseline, a passing gainer satisfies both decisions.
+Changes the self-play recipe used for data generation, such as search depth, number of visits.
 
 Required evidence: `mise run eval-model -- gainer "$candidate_dir" --matched-speed`
 
