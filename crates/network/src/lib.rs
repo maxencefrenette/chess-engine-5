@@ -1,3 +1,5 @@
+mod attacks;
+pub use attacks::AttackMaps;
 pub mod checkpoint;
 pub mod inference;
 pub mod perspective;
@@ -18,6 +20,7 @@ pub const INPUTS: usize = 21;
 #[derive(Clone, Copy, Debug, serde::Serialize)]
 pub struct ModelConfig {
     pub perspective: perspective::Perspective,
+    pub attack_maps: AttackMaps,
     pub inference_precision: InferencePrecision,
     pub width: usize,
     pub heads: usize,
@@ -56,6 +59,10 @@ pub enum SmolgenConfig {
 }
 
 impl ModelConfig {
+    pub fn input_channels(self) -> usize {
+        INPUTS + self.attack_maps.channels()
+    }
+
     fn validate(self) -> Result<()> {
         if [
             self.width,
@@ -233,7 +240,7 @@ impl Net {
         config.validate()?;
         Ok(Self {
             config,
-            input: linear(INPUTS, config.width, vb.pp("input"))?,
+            input: linear(config.input_channels(), config.width, vb.pp("input"))?,
             square: vb.get_with_hints(
                 (SQUARES, config.width),
                 "square",
@@ -329,7 +336,18 @@ impl Net {
 }
 
 /// Append 64 square tokens from the v1 packed-board representation.
-pub fn encode_position(output: &mut Vec<f32>, snapshot: &Board, black_to_move: bool) -> Option<()> {
+pub fn encode_position(
+    output: &mut Vec<f32>,
+    snapshot: &Board,
+    black_to_move: bool,
+    attack_maps: AttackMaps,
+) -> Option<()> {
+    let channels = attack_maps.channels();
+    let masks = if channels == 0 {
+        [0; 14]
+    } else {
+        attacks::features(snapshot, black_to_move)
+    };
     for square in 0..SQUARES {
         let piece = (snapshot.board[square / 2] >> (4 * (square % 2))) & 15;
         if piece > 12 {
@@ -345,6 +363,11 @@ pub fn encode_position(output: &mut Vec<f32>, snapshot: &Board, black_to_move: b
         token[19] = f32::from(snapshot.halfmove_clock) / 100.;
         token[20] = f32::from(snapshot.repetitions) - 1.;
         output.extend(token);
+        output.extend(
+            masks[..channels]
+                .iter()
+                .map(|&mask| ((mask >> square) & 1) as f32),
+        );
     }
     Some(())
 }

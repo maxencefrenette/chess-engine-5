@@ -301,20 +301,46 @@ impl Search {
         let children = self.root_children().rev();
         let nodes = &self.tree.nodes;
         let leader = children.clone().max_by_key(|&i| nodes[i].visits).unwrap();
-        let index = match rule {
-            RootMove::Visits {} => leader,
-            RootMove::Value { min_visit_fraction } => {
-                let threshold = (nodes[leader].visits as f32 * min_visit_fraction).ceil() as u32;
-                let q = |i: usize| -nodes[i].value_sum / nodes[i].visits as f32;
-                children
-                    .filter(|&i| nodes[i].visits >= threshold.max(1))
-                    .max_by(|&a, &b| {
-                        q(a).total_cmp(&q(b))
-                            .then(nodes[a].visits.cmp(&nodes[b].visits))
-                    })
-                    .unwrap_or(leader)
-            }
+        let (fraction, reply_weight) = match rule {
+            RootMove::Visits {} => return self.tree.moves[leader - 1],
+            RootMove::Value { min_visit_fraction } => (min_visit_fraction, 0.),
+            RootMove::ReplyValue {
+                min_visit_fraction,
+                reply_weight,
+            } => (min_visit_fraction, reply_weight),
         };
+        let threshold = (nodes[leader].visits as f32 * fraction).ceil() as u32;
+        let score = |i: usize| {
+            let node = &nodes[i];
+            let q = -node.value_sum / node.visits as f32;
+            if reply_weight == 0. {
+                return q;
+            }
+            let NodeState::Branch(replies) = &node.state else {
+                return q;
+            };
+            let lead = nodes[replies.clone()]
+                .iter()
+                .map(|r| r.visits)
+                .max()
+                .unwrap_or(0);
+            let minimum = ((lead as f32 * fraction).ceil() as u32).max(1);
+            // A grandchild stores estimates in the root player's perspective.
+            let counter = nodes[replies.clone()]
+                .iter()
+                .filter(|n| n.visits >= minimum)
+                .map(|n| n.value_sum / n.visits as f32)
+                .min_by(f32::total_cmp);
+            counter.map_or(q, |v| q + reply_weight * (v - q))
+        };
+        let index = children
+            .filter(|&i| nodes[i].visits >= threshold.max(1))
+            .max_by(|&a, &b| {
+                score(a)
+                    .total_cmp(&score(b))
+                    .then(nodes[a].visits.cmp(&nodes[b].visits))
+            })
+            .unwrap_or(leader);
         self.tree.moves[index - 1]
     }
 
@@ -470,6 +496,43 @@ mod tests {
             }),
             search.tree.moves[0]
         );
+    }
+
+    #[test]
+    fn best_reply_penalizes_a_move_with_a_strong_counter() {
+        let mut search = Search::new();
+        search.tree.moves = Game::default().legal_moves()[..4].to_vec();
+        search.tree.nodes[0].state = NodeState::Branch(1..3);
+        search.tree.nodes.push(Node {
+            visits: 20,
+            value_sum: -6.,
+            state: NodeState::Branch(3..5),
+            ..Node::default()
+        });
+        search.tree.nodes.push(Node {
+            visits: 20,
+            value_sum: -2.,
+            ..Node::default()
+        });
+        search.tree.nodes.push(Node {
+            visits: 6,
+            value_sum: -3.,
+            ..Node::default()
+        });
+        search.tree.nodes.push(Node {
+            visits: 12,
+            value_sum: 6.,
+            ..Node::default()
+        });
+        for (weight, idx) in [(0., 0), (0.5, 1)] {
+            assert_eq!(
+                search.best_move(RootMove::ReplyValue {
+                    min_visit_fraction: 0.25,
+                    reply_weight: weight
+                }),
+                search.tree.moves[idx]
+            );
+        }
     }
 
     #[test]

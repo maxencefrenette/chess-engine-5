@@ -360,7 +360,7 @@ pub fn run(config: Config, device: &Device) -> Result<()> {
 mod tests {
     use candle_nn::{Optimizer, SGD};
     use chess_config::TomlConfig;
-    use chess_network::{INPUTS, SQUARES};
+    use chess_network::SQUARES;
 
     use super::*;
 
@@ -402,7 +402,12 @@ mod tests {
             VarBuilder::from_varmap(&params, DType::F32, device),
             config.model,
         )?;
-        let board = Tensor::randn(0f32, 1., (1, SQUARES, INPUTS), device)?;
+        let board = Tensor::randn(
+            0f32,
+            1.,
+            (1, SQUARES, config.model.input_channels()),
+            device,
+        )?;
         let moves = Tensor::zeros((1, 1), DType::U32, device)?;
         let promotes = Tensor::zeros((1, 1), DType::F32, device)?;
         let (policy, _) = net.forward(&board, &moves, &moves, &promotes)?;
@@ -431,7 +436,12 @@ mod tests {
             VarBuilder::from_varmap(&params, DType::F32, device),
             config.model,
         )?;
-        let boards = Tensor::randn(0f32, 1., (2, SQUARES, INPUTS), device)?;
+        let boards = Tensor::randn(
+            0f32,
+            1.,
+            (2, SQUARES, config.model.input_channels()),
+            device,
+        )?;
         let moves = Tensor::zeros((2, 1), DType::U32, device)?;
         let promotes = Tensor::zeros((2, 1), DType::F32, device)?;
         let labels = Tensor::new(&[0_u32, 2], device)?;

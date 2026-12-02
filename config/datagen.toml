@@ -1,4 +1,4 @@
-model = "/data/chess/chess-engine-5/models/2026.12.01-day/future-root-wdl/0.6"
+model = "/data/chess/chess-engine-5/models/2026.12.01-night/attack-types/refresh/successor"
 output_dir = "/data/chess/chess-engine-5/training-data"
 device = "cuda"
 total_games = 12500

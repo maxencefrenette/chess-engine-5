@@ -44,6 +44,12 @@ pub enum PendingValue {
 #[derive(Debug, Clone, Copy, serde::Serialize)]
 #[serde(tag = "mode", rename_all = "snake_case")]
 pub enum RootMove {
+    ReplyValue {
+        #[range(min_exclusive = 0.0, max = 1.0)]
+        min_visit_fraction: f32,
+        #[range(min = 0.0, max = 1.0)]
+        reply_weight: f32,
+    },
     Visits {},
     Value {
         #[range(min_exclusive = 0.0, max = 1.0)]

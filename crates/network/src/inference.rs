@@ -8,7 +8,7 @@ use chess_config::DeviceConfig;
 use chess_data::Board;
 
 use crate::{
-    INPUTS, Net, SQUARES,
+    Net, SQUARES,
     checkpoint::Checkpoint,
     encode_position,
     policy_inputs::PolicyInputs,
@@ -69,12 +69,12 @@ impl InferenceModel {
                 .map_err(io::Error::other)?;
             return predictions(moves, logits, values);
         }
-        let mut features = Vec::with_capacity(size * SQUARES * INPUTS);
+        let mut features = Vec::with_capacity(size * SQUARES * self.net.config.input_channels());
         let mut masks = Vec::with_capacity(size);
         for (snapshot, black) in positions {
             let (snapshot, black, mask) = self.net.config.perspective.orient(snapshot, black);
             masks.push(mask);
-            encode_position(&mut features, &snapshot, black)
+            encode_position(&mut features, &snapshot, black, self.net.config.attack_maps)
                 .ok_or_else(|| io::Error::other("invalid piece code"))?;
         }
         let (policy, wdl) = PolicyInputs::new(

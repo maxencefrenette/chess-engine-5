@@ -10,7 +10,7 @@ use chess_data::{discover_shards, read_shard};
 use rand::{SeedableRng, seq::SliceRandom};
 use rand_chacha::ChaCha8Rng;
 
-use chess_network::{INPUTS, SQUARES, encode_position, policy_inputs::PolicyInputs};
+use chess_network::{ModelConfig, SQUARES, encode_position, policy_inputs::PolicyInputs};
 
 pub struct Row {
     features: Vec<f32>,
@@ -130,8 +130,7 @@ pub fn load(
             .zip(mask)
             .zip(replies)
             .map(|((row, use_value), reply)| {
-                let mut encoded =
-                    encode_row(row, root_fraction, use_value, config.model.perspective)?;
+                let mut encoded = encode_row(row, root_fraction, use_value, config.model)?;
                 encoded.reply = reply;
                 Ok(encoded)
             })
@@ -139,7 +138,7 @@ pub fn load(
         test: test
             .into_iter()
             .filter(|_| retain_holdout)
-            .map(|row| encode_row(row, root_fraction, true, config.model.perspective))
+            .map(|row| encode_row(row, root_fraction, true, config.model))
             .collect::<Result<_>>()?,
         value_labels_per_game,
         test_ids,
@@ -170,21 +169,23 @@ fn encode_row(
     row: chess_data::Row,
     root_fraction: f32,
     use_value: bool,
-    perspective: chess_network::perspective::Perspective,
+    model: ModelConfig,
 ) -> Result<Row> {
     let root = row.position.root_wdl();
     let mut outcome = [0.; 3];
     outcome[(row.value + 1) as usize] = 1.;
     let mut moves = row.position.policy;
     let black_to_move = !row.position.ply.is_multiple_of(2);
-    let (board, black, mask) = perspective.orient(row.position.snapshot, black_to_move);
-    let mut features = Vec::with_capacity(SQUARES * INPUTS);
+    let (board, black, mask) = model
+        .perspective
+        .orient(row.position.snapshot, black_to_move);
+    let mut features = Vec::with_capacity(SQUARES * model.input_channels());
     if mask != 0 {
         for (mv, _) in &mut moves {
             *mv ^= mask;
         }
     }
-    encode_position(&mut features, &board, black).ok_or("invalid piece code")?;
+    encode_position(&mut features, &board, black, model.attack_maps).ok_or("invalid piece code")?;
     Ok(Row {
         features,
         reply: None,
@@ -212,7 +213,8 @@ impl Batch {
         device: &Device,
     ) -> candle_core::Result<Self> {
         let size = rows.len();
-        let mut positions = Vec::with_capacity(size * SQUARES * INPUTS);
+        let mut positions =
+            Vec::with_capacity(size * rows.clone().next().map_or(0, |row| row.features.len()));
         for row in rows.clone() {
             positions.extend_from_slice(&row.features);
         }

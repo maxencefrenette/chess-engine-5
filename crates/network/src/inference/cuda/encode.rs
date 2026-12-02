@@ -1,11 +1,11 @@
-use crate::{INPUTS, SQUARES};
+use crate::{AttackMaps, INPUTS, SQUARES};
 use candle_core::cuda_backend::cudarc::driver::{LaunchConfig, PushKernelArg};
 use candle_core::{CpuStorage, CudaStorage, CustomOp1, Layout, Result, Shape};
 
 pub(super) const PACKED: usize = 37;
 // Keep the CUDA kernel's indexing in sync with the board encoding.
 const _: () = assert!(INPUTS == 21 && SQUARES == 64 && PACKED == 37);
-pub(super) struct Encode;
+pub(super) struct Encode(pub(super) AttackMaps);
 
 impl CustomOp1 for Encode {
     fn name(&self) -> &'static str {
@@ -20,8 +20,14 @@ impl CustomOp1 for Encode {
             candle_core::bail!("invalid packed-board shape")
         }
         let device = &storage.device;
-        let function = device.get_or_load_custom_func("encode_boards", "ce5_encode", ptx()?)?;
-        let count = batch * SQUARES * INPUTS;
+        let channels = INPUTS + self.0.channels();
+        let kernel = match self.0 {
+            AttackMaps::Disabled => "encode_boards",
+            AttackMaps::Binary => "encode_boards_attacks",
+            AttackMaps::ByPiece => "encode_boards_piece_attacks",
+        };
+        let function = device.get_or_load_custom_func(kernel, "ce5_encode", ptx()?)?;
+        let count = batch * SQUARES * channels;
         let count_u32 = u32::try_from(count).map_err(|e| candle_core::Error::Msg(e.to_string()))?;
         // Every output element is written by the kernel below.
         let output = unsafe { device.alloc::<f32>(count)? };
@@ -31,14 +37,23 @@ impl CustomOp1 for Encode {
             .arg(&output)
             .arg(&count_u32);
         // Source has batch * PACKED bytes; the kernel bounds-checks its output index.
-        unsafe { launch.launch(LaunchConfig::for_num_elems(count_u32)) }
+        let launch_config = if self.0.channels() != 0 {
+            LaunchConfig {
+                grid_dim: (batch as u32, 1, 1),
+                block_dim: (128, 1, 1),
+                shared_mem_bytes: 0,
+            }
+        } else {
+            LaunchConfig::for_num_elems(count_u32)
+        };
+        unsafe { launch.launch(launch_config) }
             .map_err(|e| candle_core::Error::Msg(e.to_string()))?;
         Ok((
             CudaStorage {
                 slice: candle_core::cuda_backend::CudaStorageSlice::F32(output),
                 device: device.clone(),
             },
-            Shape::from((batch, SQUARES, INPUTS)),
+            Shape::from((batch, SQUARES, channels)),
         ))
     }
 }
@@ -115,32 +130,40 @@ mod tests {
     #[test]
     #[ignore = "requires CUDA"]
     fn packed_encoding_matches_cpu_exactly() -> Result<()> {
-        let mut packed = Vec::new();
-        let mut expected = Vec::new();
-        for i in 0..256usize {
-            let snapshot = chess_data::Board {
-                board: std::array::from_fn(|s| (((s + i) % 13) | (((s * 7 + i) % 13) << 4)) as u8),
-                castling: (i % 16) as u8,
-                ep_square: (i % 65) as u8,
-                halfmove_clock: i as u8,
-                repetitions: (i % 4) as u8,
-            };
-            let black = i % 2 == 1;
-            packed.extend(snapshot.board);
-            packed.extend([
-                u8::from(black),
-                snapshot.castling,
-                snapshot.ep_square,
-                snapshot.halfmove_clock,
-                snapshot.repetitions,
-            ]);
-            crate::encode_position(&mut expected, &snapshot, black).unwrap();
+        for attacks in [
+            AttackMaps::Disabled,
+            AttackMaps::Binary,
+            AttackMaps::ByPiece,
+        ] {
+            let mut packed = Vec::new();
+            let mut expected = Vec::new();
+            for i in 0..256usize {
+                let snapshot = chess_data::Board {
+                    board: std::array::from_fn(|s| {
+                        (((s + i) % 13) | (((s * 7 + i) % 13) << 4)) as u8
+                    }),
+                    castling: (i % 16) as u8,
+                    ep_square: (i % 65) as u8,
+                    halfmove_clock: i as u8,
+                    repetitions: (i % 4) as u8,
+                };
+                let black = i % 2 == 1;
+                packed.extend(snapshot.board);
+                packed.extend([
+                    u8::from(black),
+                    snapshot.castling,
+                    snapshot.ep_square,
+                    snapshot.halfmove_clock,
+                    snapshot.repetitions,
+                ]);
+                crate::encode_position(&mut expected, &snapshot, black, attacks).unwrap();
+            }
+            let actual = Tensor::from_vec(packed, (256, PACKED), &Device::new_cuda(0)?)?
+                .apply_op1_no_bwd(&Encode(attacks))?
+                .flatten_all()?
+                .to_vec1::<f32>()?;
+            assert_eq!(actual, expected);
         }
-        let actual = Tensor::from_vec(packed, (256, PACKED), &Device::new_cuda(0)?)?
-            .apply_op1_no_bwd(&Encode)?
-            .flatten_all()?
-            .to_vec1::<f32>()?;
-        assert_eq!(actual, expected);
         Ok(())
     }
 }

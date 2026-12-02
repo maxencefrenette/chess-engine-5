@@ -191,7 +191,7 @@ impl Entry {
 }
 
 fn forward(net: &Net, inputs: &[Tensor; 2]) -> Result<(Tensor, Tensor)> {
-    let positions = inputs[0].apply_op1_no_bwd(&Encode)?;
+    let positions = inputs[0].apply_op1_no_bwd(&Encode(net.config.attack_maps))?;
     let moves = inputs[1].apply_op1_no_bwd(&DecodeMoves)?;
     let (indices, promotions, promotes) = (moves.get(0)?, moves.get(1)?, moves.get(2)?);
     let (policy, value) =

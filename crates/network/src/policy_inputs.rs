@@ -1,6 +1,6 @@
 use candle_core::{Device, Result, Tensor};
 
-use crate::{INPUTS, Net, SQUARES, move_indices};
+use crate::{Net, SQUARES, move_indices};
 
 pub struct PolicyInputs {
     positions: Tensor,
@@ -16,6 +16,10 @@ impl PolicyInputs {
         device: &Device,
     ) -> Result<Self> {
         let size = moves.len();
+        let channels = positions
+            .len()
+            .checked_div(size * SQUARES)
+            .ok_or_else(|| candle_core::Error::Msg("empty policy batch".into()))?;
         let width = moves.clone().map(|row| row.len()).max().unwrap_or(0);
         let mut indices = vec![0; size * width];
         let mut promotions = indices.clone();
@@ -28,7 +32,7 @@ impl PolicyInputs {
         }
         let shape = (size, width);
         Ok(Self {
-            positions: Tensor::from_vec(positions, (size, SQUARES, INPUTS), device)?,
+            positions: Tensor::from_vec(positions, (size, SQUARES, channels), device)?,
             moves: Tensor::from_vec(indices, shape, device)?,
             promotions: Tensor::from_vec(promotions, shape, device)?,
             promotes: Tensor::from_vec(promotes, shape, device)?,

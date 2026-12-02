@@ -71,7 +71,7 @@ fn cuda_replays_match_eager_with_changing_inputs() -> Result<(), Box<dyn std::er
                     *mv ^= mask;
                 }
             }
-            encode_position(&mut features, &b, black).unwrap();
+            encode_position(&mut features, &b, black, model.net.config.attack_maps).unwrap();
         }
         let unpadded = PolicyInputs::new(
             features,
