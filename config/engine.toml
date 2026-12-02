@@ -1,4 +1,5 @@
 [search]
+root_move = { mode = "value", min_visit_fraction = 0.25 }
 exploration = 1.0
 root_exploration = 1.5
 reuse_subtree = true

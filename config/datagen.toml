@@ -1,4 +1,4 @@
-model = "/data/chess/chess-engine-5/models/2026.11.30-refresh-repair/wide-earlier-cooling/successor"
+model = "/data/chess/chess-engine-5/models/2026.12.01-day/future-root-wdl/0.6"
 output_dir = "/data/chess/chess-engine-5/training-data"
 device = "cuda"
 total_games = 12500
@@ -12,6 +12,7 @@ temperature = 1.0
 cooling = { mode = "after", ply = 25, temperature = 0.5 }
 
 [search]
+root_move = { mode = "visits" }
 exploration = 1.4
 root_exploration = 1.4
 reuse_subtree = true

@@ -100,7 +100,9 @@ impl ActiveGame {
             } if ply >= start => temperature,
             _ => config.temperature,
         };
-        let played = self.search.choose_move(temperature, &mut self.rng);
+        let played = self
+            .search
+            .choose_move(temperature, config.search.root_move, &mut self.rng);
         let policy: Vec<_> = self.search.visits().collect();
         let legal_moves: Vec<_> = policy.iter().map(|entry| entry.mv).collect();
         self.positions.push(Position {
@@ -200,6 +202,7 @@ pub fn generate(config: &Config, model: &ModelEvaluator) -> Result<PathBuf> {
         "draws": draws,
         "start_position": "standard",
         "visits_per_move": config.visits_per_move.get(),
+        "root_move": config.search.root_move,
         "reuse_subtree": config.search.reuse_subtree,
         "value": model.value_config(),
         "priors": "smolgen-policy-v1",

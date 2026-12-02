@@ -79,7 +79,7 @@ pub fn load(
     let test_games = (games.len() / 10).max(1);
     let mut test_ids = games[..test_games].to_vec();
     test_ids.sort_unstable();
-    let (test, mut train): (Vec<_>, Vec<_>) = rows
+    let (mut test, mut train): (Vec<_>, Vec<_>) = rows
         .into_iter()
         .partition(|row| test_ids.binary_search(&row.game_id).is_ok());
     if train_positions < train.len() {
@@ -111,6 +111,12 @@ pub fn load(
         .sum::<u128>() as f64
         / 1e9;
     let started = std::time::Instant::now();
+    if config.root_wdl_decay > 0. {
+        smooth_root_values(&mut train, config.root_wdl_decay as f32);
+        if retain_holdout {
+            smooth_root_values(&mut test, config.root_wdl_decay as f32);
+        }
+    }
     let replies = if config.reply_weight > 0. {
         crate::reply::targets(&train, config.model.perspective)
     } else {
@@ -139,6 +145,25 @@ pub fn load(
         test_ids,
         estimated_generation_seconds,
     })
+}
+
+/// Smooth along the played line using only the positions selected for this split.
+fn smooth_root_values(rows: &mut [chess_data::Row], decay: f32) {
+    let mut order: Vec<_> = (0..rows.len()).collect();
+    order.sort_unstable_by_key(|&i| (rows[i].game_id, std::cmp::Reverse(rows[i].position.ply)));
+    let mut next: Option<(u64, u16, f32, f32)> = None;
+    for i in order {
+        let row = &mut rows[i];
+        let pos = &mut row.position;
+        if let Some((_, next_ply, q, draw)) = next.filter(|&(id, _, _, _)| id == row.game_id) {
+            let gap = next_ply - pos.ply;
+            let weight = decay.powi(i32::from(gap));
+            let q = if gap.is_multiple_of(2) { q } else { -q };
+            pos.root_q += weight * (q - pos.root_q);
+            pos.root_d += weight * (draw - pos.root_d);
+        }
+        next = Some((row.game_id, pos.ply, pos.root_q, pos.root_d));
+    }
 }
 
 fn encode_row(
@@ -236,6 +261,47 @@ impl Batch {
 mod tests {
     use super::*;
 
+    use chess_data::{Board, Position};
+
+    fn position(ply: u16, root_q: f32, root_d: f32) -> Position {
+        Position {
+            ply,
+            snapshot: Board {
+                board: [0; 32],
+                castling: 0,
+                ep_square: 64,
+                halfmove_clock: 0,
+                repetitions: 0,
+            },
+            policy: vec![(0, 1)],
+            played_move: 0,
+            root_q,
+            root_d,
+        }
+    }
+
+    #[test]
+    fn root_smoothing_respects_turn_gaps_and_game_boundaries() {
+        let row = |game_id, ply, root_q, root_d| chess_data::Row {
+            game_id,
+            value: 0,
+            generation_ns_per_position: 1,
+            position: position(ply, root_q, root_d),
+        };
+        let mut rows = [
+            row(7, 1, 0., 0.),
+            row(8, 2, -1., 0.),
+            row(7, 3, 0.5, 0.25),
+            row(7, 0, 0., 0.),
+        ];
+        smooth_root_values(&mut rows, 0.5);
+        let result = rows.map(|r| (r.position.root_q, r.position.root_d));
+        assert_eq!(
+            result,
+            [(0.125, 0.0625), (-1., 0.), (0.5, 0.25), (-0.0625, 0.03125)]
+        );
+    }
+
     #[test]
     fn curriculum_rejects_a_shard_selected_by_both_directory_and_file() -> Result<()> {
         let dir = tempfile::tempdir()?;
@@ -253,22 +319,8 @@ mod tests {
     #[test]
     fn both_splits_mix_root_wdl_and_only_training_masks_values() -> Result<()> {
         use chess_config::TomlConfig;
-        use chess_data::{Board, Position};
         let dir = tempfile::tempdir()?;
-        let positions = [0, 1, 2, 3].map(|ply| Position {
-            ply,
-            snapshot: Board {
-                board: [0; 32],
-                castling: 0,
-                ep_square: 64,
-                halfmove_clock: 0,
-                repetitions: 0,
-            },
-            policy: vec![(0, 1)],
-            played_move: 0,
-            root_q: 0.25,
-            root_d: 0.5,
-        });
+        let positions = [0, 1, 2, 3].map(|ply| position(ply, 0.25, 0.5));
         chess_data::write_shard(
             dir.path(),
             0,
@@ -277,6 +329,7 @@ mod tests {
         )?;
         let mut config = crate::config::Config::from_repo_file("training.toml")?;
         config.value_sample_rate = 0.5;
+        config.root_wdl_decay = 0.;
         config.reply_weight = 0.;
         let outcome = [0., 1., 0.];
         let shards = discover_shards(dir.path())?;
@@ -298,6 +351,12 @@ mod tests {
             );
             assert!(data.train.iter().all(|row| row.value == target));
         }
+        config.root_wdl_fraction = 1.;
+        config.root_wdl_decay = 0.5;
+        config.seed = 0; // Selects ply 2 as the only paid training position.
+        let data = load(&shards, &config, 1, true)?;
+        assert_eq!(data.train[0].value, [0.125, 0.5, 0.375]);
+        assert_eq!(data.test[2].value, [0.25, 0.5, 0.25]);
         Ok(())
     }
 }

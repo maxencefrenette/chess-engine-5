@@ -6,6 +6,7 @@ pub struct EngineConfig {
 #[chess_config::toml_config]
 #[derive(Clone, Copy, serde::Serialize)]
 pub struct SearchSettings {
+    pub root_move: RootMove,
     #[range(min = 0.0)]
     pub exploration: f32,
     #[range(min = 0.0)]
@@ -37,4 +38,15 @@ pub enum PendingValue {
         amount: f32,
     },
     Mean {},
+}
+
+#[chess_config::toml_config]
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum RootMove {
+    Visits {},
+    Value {
+        #[range(min_exclusive = 0.0, max = 1.0)]
+        min_visit_fraction: f32,
+    },
 }

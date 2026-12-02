@@ -51,7 +51,7 @@ impl ActiveGame {
 
     fn play(&mut self, settings: &[SearchSettings; 2]) -> Option<Outcome> {
         let player = self.player();
-        let mv = self.searches[player].best_move();
+        let mv = self.searches[player].best_move(settings[player].root_move);
         self.game.play_legal(mv);
         let outcome = self.game.outcome();
         if outcome.is_none() {
@@ -302,7 +302,8 @@ fn play(
     };
     for (name, search) in ["baseline", "candidate"].into_iter().zip(&settings) {
         println!(
-            "{name} search: exploration={} root_exploration={} reuse_subtree={} first_play={:?} pending_value={:?} policy_temperature={}",
+            "{name} search: root_move={:?} exploration={} root_exploration={} reuse_subtree={} first_play={:?} pending_value={:?} policy_temperature={}",
+            search.root_move,
             search.exploration,
             search.root_exploration,
             search.reuse_subtree,

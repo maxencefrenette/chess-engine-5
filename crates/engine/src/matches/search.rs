@@ -123,6 +123,7 @@ mod tests {
         let openings = [Game::default()];
         let visits = [2, 7].map(|n| NonZeroU32::new(n).unwrap());
         let control = SearchSettings {
+            root_move: crate::settings::RootMove::Visits {},
             exploration: 1.4,
             root_exploration: 1.4,
             reuse_subtree: true,

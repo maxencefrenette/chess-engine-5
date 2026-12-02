@@ -2,7 +2,7 @@ use std::{num::NonZeroU32, ops::Range};
 
 use crate::chess::{Game, Move, Outcome};
 
-use crate::settings::{FirstPlay, PendingValue, SearchSettings};
+use crate::settings::{FirstPlay, PendingValue, RootMove, SearchSettings};
 use rand::Rng;
 
 #[derive(Clone, Copy, Debug)]
@@ -296,16 +296,29 @@ impl Search {
         self.path = leaf.path;
     }
 
-    /// Temperature-zero selection, with ties resolved by legal move order.
-    pub fn best_move(&self) -> Move {
-        self.visits()
-            .rev()
-            .max_by_key(|entry| entry.visits)
-            .unwrap()
-            .mv
+    /// Resolve ties in the temperature-zero move ranking by legal move order.
+    pub fn best_move(&self, rule: RootMove) -> Move {
+        let children = self.root_children().rev();
+        let nodes = &self.tree.nodes;
+        let leader = children.clone().max_by_key(|&i| nodes[i].visits).unwrap();
+        let index = match rule {
+            RootMove::Visits {} => leader,
+            RootMove::Value { min_visit_fraction } => {
+                let threshold = (nodes[leader].visits as f32 * min_visit_fraction).ceil() as u32;
+                let q = |i: usize| -nodes[i].value_sum / nodes[i].visits as f32;
+                children
+                    .filter(|&i| nodes[i].visits >= threshold.max(1))
+                    .max_by(|&a, &b| {
+                        q(a).total_cmp(&q(b))
+                            .then(nodes[a].visits.cmp(&nodes[b].visits))
+                    })
+                    .unwrap_or(leader)
+            }
+        };
+        self.tree.moves[index - 1]
     }
 
-    pub fn choose_move(&self, temperature: f64, rng: &mut impl Rng) -> Move {
+    pub fn choose_move(&self, temperature: f64, rule: RootMove, rng: &mut impl Rng) -> Move {
         if temperature == 1.0 {
             let mut ticket = rng.random_range(0..self.tree.nodes[0].visits);
             for entry in self.visits() {
@@ -317,15 +330,14 @@ impl Search {
             unreachable!("root visits sum to the search budget");
         }
 
-        // Reverse the iteration so ties select the first legal move.
+        if temperature == 0.0 {
+            return self.best_move(rule);
+        }
         let best = self
             .visits()
             .rev()
             .max_by_key(|entry| entry.visits)
             .unwrap();
-        if temperature == 0.0 {
-            return best.mv;
-        }
 
         // Scaling by the maximum keeps at least one weight at 1, even at low temperatures.
         let weight = |visits| {
@@ -356,11 +368,15 @@ impl Search {
         root.draw_sum / root.visits as f32
     }
 
-    pub fn visits(&self) -> impl DoubleEndedIterator<Item = MoveVisits> + '_ {
+    fn root_children(&self) -> Range<usize> {
         let NodeState::Branch(children) = &self.tree.nodes[0].state else {
             unreachable!("root must be expanded");
         };
-        children.clone().map(|index| MoveVisits {
+        children.clone()
+    }
+
+    pub fn visits(&self) -> impl DoubleEndedIterator<Item = MoveVisits> + '_ {
+        self.root_children().map(|index| MoveVisits {
             mv: self.tree.moves[index - 1],
             visits: self.tree.nodes[index].visits,
         })
@@ -373,6 +389,7 @@ mod tests {
 
     fn settings(exploration: f32) -> SearchSettings {
         SearchSettings {
+            root_move: RootMove::Visits {},
             exploration,
             root_exploration: exploration,
             first_play: FirstPlay::Zero {},
@@ -429,6 +446,33 @@ mod tests {
     }
 
     #[test]
+    fn highest_value_choice_requires_sufficient_visits() {
+        let mut search = Search::new();
+        search.tree.nodes[0].state = NodeState::Branch(1..4);
+        search.tree.moves = Game::default().legal_moves()[..3].to_vec();
+        for (visits, value_sum) in [(20, 0.), (10, -5.), (1, -1.)] {
+            search.tree.nodes.push(Node {
+                visits,
+                value_sum,
+                ..Node::default()
+            });
+        }
+        assert_eq!(search.best_move(RootMove::Visits {}), search.tree.moves[0]);
+        assert_eq!(
+            search.best_move(RootMove::Value {
+                min_visit_fraction: 0.5
+            }),
+            search.tree.moves[1]
+        );
+        assert_eq!(
+            search.best_move(RootMove::Value {
+                min_visit_fraction: 0.75
+            }),
+            search.tree.moves[0]
+        );
+    }
+
+    #[test]
     fn policy_temperature_normalizes_legal_priors() {
         let mut tree = Tree::default();
         tree.nodes.push(Node::default());
@@ -450,7 +494,7 @@ mod tests {
             priors[0] = 1.;
             search.evaluate(leaf, value, draw, &priors, 1.0);
         }
-        let played = search.best_move();
+        let played = search.best_move(RootMove::Visits {});
         let before = search.tree.nodes.len();
         game.play_legal(played);
         search.advance_root(played);
