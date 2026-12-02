@@ -1,5 +1,5 @@
 [search]
-root_move = { mode = "reply_value", min_visit_fraction = 0.25, reply_weight = 0.7 }
+root_move = { mode = "negamax", depth = 2, blend = 0.7, min_visit_fraction = 0.25 }
 exploration = 1.0
 root_exploration = 1.5
 reuse_subtree = true
