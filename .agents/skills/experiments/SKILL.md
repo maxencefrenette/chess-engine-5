@@ -21,6 +21,14 @@ Treat a sweep as one experiment. Start all variants from the same baseline setti
 
 Use a gauntlet to compare multiple candidates by their estimated nElo against a common baseline. Run `mise run eval-model -- gauntlet PLAN.toml` for checkpoints or `mise run eval-search -- gauntlet PLAN.toml` for search settings.
 
+## Ablations
+
+When an experiment removes significant complexity, its promotion match may use non-regression in place of gainer. Follow the experiment category’s usual procedure. Example ablations:
+
+* Removing smolgen
+* Switching from multiple visit counts to a single visit count in datagen
+* Removing the attack hints from the model inputs
+
 ## Experiment Types
 
 Assign each experiment exactly one category based on its deliberate intervention. Speed and nElo changes are outcomes and do not determine the category. Supporting implementation work and budget reallocation follow the primary intervention.
@@ -63,22 +71,11 @@ Examples:
 * FFN width
 * Changing the training and inference data type precision
 * Input and output representations
+* Smolgen
 
 Required evidence:
 
 * `mise run eval-model -- gainer "$candidate_dir"`
-* If inference speed is affected: generate self-play with the candidate, train a successor on it, then make sure the next generation doesn't regress `mise run eval-model -- non-regression "$successor_dir" --matched-speed --set baseline_dir="$candidate_dir"`
-
-### Model ablation
-
-Same as model architecture changes, but seeks to simplify the model architecture without losing nElo.
-
-Examples:
-* Disabling smolgen
-
-Required evidence:
-
-* `mise run eval-model -- non-regression "$candidate_dir"`
 * If inference speed is affected: generate self-play with the candidate, train a successor on it, then make sure the next generation doesn't regress `mise run eval-model -- non-regression "$successor_dir" --matched-speed --set baseline_dir="$candidate_dir"`
 
 ### Learning rule
