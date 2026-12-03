@@ -113,9 +113,10 @@ impl Gauntlet {
         for (name, result) in results {
             let [w, d, l] = result.wdl;
             println!(
-                "{name}\t{}\t{w}/{d}/{l}\t{}\t{}",
+                "{name}\t{}\t{w}/{d}/{l}\t{}–{}\t{}",
                 result.counts.iter().sum::<u64>(),
-                result.candidate_visits,
+                result.candidate_visits[0],
+                result.candidate_visits[1],
                 nelo_summary(result.counts, None)
             );
         }

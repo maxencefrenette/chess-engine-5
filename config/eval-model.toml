@@ -4,7 +4,7 @@ device = "cuda"
 batch = 256
 search_threads = 2
 leaves_per_game = 4
-baseline_visits_per_move = 800
+baseline_visits_per_move = [600, 1000]
 max_pairs = 10000
 min_passed_gainer_pairs = 500
 

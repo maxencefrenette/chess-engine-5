@@ -21,7 +21,17 @@ pub mod gauntlet;
 mod search;
 use search::{Group, Work};
 
+struct Opening {
+    game: Game,
+    visits: NonZeroU32,
+}
+
+fn scaled_visits(visits: NonZeroU32, ratio: f64) -> NonZeroU32 {
+    NonZeroU32::new((f64::from(visits.get()) * ratio).round() as u32).unwrap_or(NonZeroU32::MIN)
+}
+
 struct ActiveGame {
+    visits: [NonZeroU32; 2],
     id: u64,
     game: Game,
     // Each player can reuse only predictions from its own searches.
@@ -29,10 +39,12 @@ struct ActiveGame {
 }
 
 impl ActiveGame {
-    fn new(id: u64, openings: &[Game]) -> Self {
+    fn new(id: u64, openings: &[Opening], ratio: f64) -> Self {
+        let opening = &openings[(id / 2) as usize];
         Self {
             id,
-            game: openings[(id / 2) as usize].clone(),
+            game: opening.game.clone(),
+            visits: [opening.visits, scaled_visits(opening.visits, ratio)],
             searches: std::array::from_fn(|_| Search::new()),
         }
     }
@@ -93,7 +105,7 @@ pub struct Options {
     batch: u16,
     search_threads: NonZeroUsize,
     leaves_per_game: NonZeroU16,
-    baseline_visits_per_move: NonZeroU32,
+    baseline_visits_per_move: [NonZeroU32; 2],
     max_pairs: u64,
     min_passed_gainer_pairs: u64,
     sprt: SprtPresets,
@@ -118,13 +130,12 @@ fn nelo_summary(counts: [u64; 5], sprt: Option<&sprt::Config>) -> String {
     }
 }
 
-fn time_matched_visits(
+fn visit_ratio(
     settings: &SearchSettings,
     players: [&ModelEvaluator; 2],
     batch_size: usize,
-    baseline_visits: NonZeroU32,
     matched_speed: bool,
-) -> io::Result<[NonZeroU32; 2]> {
+) -> io::Result<f64> {
     const SAMPLES: usize = 31;
     let mut rng = ChaCha8Rng::seed_from_u64(0);
     let mut game = Game::default();
@@ -167,19 +178,17 @@ fn time_matched_visits(
             "inference benchmark measured zero elapsed time",
         ));
     }
-    let scaled = (f64::from(baseline_visits.get()) * baseline / candidate).round() as u32;
-    let candidate_visits = if matched_speed {
-        validate_matched_speed(timings.map(|pair| pair.map(|duration| duration.as_secs_f64())))?;
-        baseline_visits
-    } else {
-        NonZeroU32::new(scaled).unwrap_or(NonZeroU32::MIN)
-    };
     println!(
-        "inference benchmark: batch={batch_size} median baseline={:.3} ms candidate={:.3} ms; visits baseline={baseline_visits} candidate={candidate_visits}",
+        "inference benchmark: batch={batch_size} median baseline={:.3} ms candidate={:.3} ms",
         baseline * 1000.0,
         candidate * 1000.0
     );
-    Ok([baseline_visits, candidate_visits])
+    if matched_speed {
+        validate_matched_speed(timings.map(|pair| pair.map(|duration| duration.as_secs_f64())))?;
+        Ok(1.0)
+    } else {
+        Ok(baseline / candidate)
+    }
 }
 
 fn validate_matched_speed(timings: [[f64; 2]; 31]) -> io::Result<()> {
@@ -232,15 +241,20 @@ pub fn run(
 struct MatchResult {
     wdl: [u64; 3],
     counts: [u64; 5],
-    candidate_visits: NonZeroU32,
+    candidate_visits: [NonZeroU32; 2],
 }
 
-fn load_openings(options: &Options, seed: u64) -> io::Result<Vec<Game>> {
+fn load_openings(options: &Options, seed: u64) -> io::Result<Vec<Opening>> {
     if options.batch == 0 || options.max_pairs == 0 || options.max_pairs > u64::MAX / 2 {
         return Err(io::Error::other(
             "batch must be positive and max pairs must be positive and fit twice in u64",
         ));
     }
+    let [min, max] = options.baseline_visits_per_move;
+    if min > max {
+        return Err(io::Error::other("baseline visit minimum exceeds maximum"));
+    }
+    let mut rng = ChaCha8Rng::seed_from_u64(seed);
     let openings =
         chess_opening_book::load(&options.opening_book, options.max_pairs as usize, seed)?
             .into_iter()
@@ -250,7 +264,10 @@ fn load_openings(options: &Options, seed: u64) -> io::Result<Vec<Game>> {
                 if game.outcome().is_some() {
                     return Err(io::Error::other(format!("terminal opening: {fen}")));
                 }
-                Ok(game)
+                Ok(Opening {
+                    game,
+                    visits: NonZeroU32::new(rng.random_range(min.get()..=max.get())).unwrap(),
+                })
             })
             .collect::<io::Result<Vec<_>>>()?;
     println!(
@@ -263,7 +280,7 @@ fn load_openings(options: &Options, seed: u64) -> io::Result<Vec<Game>> {
 
 fn play(
     options: &Options,
-    openings: &[Game],
+    openings: &[Opening],
     mode: Mode,
     matched_speed: bool,
     players: [&ModelEvaluator; 2],
@@ -286,17 +303,14 @@ fn play(
     // Benchmark a full worker group. The queue can combine several ready groups.
     let games_per_group = slots.div_ceil(options.search_threads.get()).div_ceil(2);
     let benchmark_batch = games_per_group * usize::from(options.leaves_per_game.get());
-    let visits = if std::ptr::eq(players[0], players[1]) {
-        [options.baseline_visits_per_move; 2]
+    let ratio = if std::ptr::eq(players[0], players[1]) {
+        1.0
     } else {
-        time_matched_visits(
-            &settings[0],
-            players,
-            benchmark_batch,
-            options.baseline_visits_per_move,
-            matched_speed,
-        )?
+        visit_ratio(&settings[0], players, benchmark_batch, matched_speed)?
     };
+    let candidate_visits = options
+        .baseline_visits_per_move
+        .map(|n| scaled_visits(n, ratio));
     for (name, search) in ["baseline", "candidate"].into_iter().zip(&settings) {
         println!(
             "{name} search: root_move={:?} exploration={} root_exploration={} reuse_subtree={} first_play={:?} pending_value={:?} policy_temperature={}",
@@ -326,8 +340,12 @@ fn play(
         );
     }
     println!(
-        "batch match; batch={} leaves_per_game={} visits baseline={} candidate={} max_pairs={}",
-        options.batch, options.leaves_per_game, visits[0], visits[1], options.max_pairs
+        "batch match; batch={} leaves_per_game={} visits per pair baseline={:?} candidate={:?} max_pairs={}",
+        options.batch,
+        options.leaves_per_game,
+        options.baseline_visits_per_move,
+        candidate_visits,
+        options.max_pairs
     );
 
     let mut accepted = None;
@@ -380,13 +398,13 @@ fn play(
     crate::inference_queue::run(
         slots,
         options.search_threads,
-        |n| Group::new(n, &work, openings),
+        |n| Group::new(n, &work, openings, ratio),
         |group, predictions| {
             group.advance(
                 predictions,
                 &work,
                 openings,
-                visits,
+                ratio,
                 &settings,
                 options.leaves_per_game,
             )
@@ -405,7 +423,7 @@ fn play(
     let result = MatchResult {
         wdl,
         counts,
-        candidate_visits: visits[1],
+        candidate_visits,
     };
     if let Some((hypothesis, nelo)) = accepted {
         println!(
@@ -453,9 +471,19 @@ mod tests {
     #[test]
     fn paired_games_start_from_the_same_opening_with_colors_swapped() {
         let opening = Game::from_fen("r3k2r/8/8/8/3pP3/8/8/R3K2R b KQkq e3 0 15").unwrap();
-        let openings = [opening];
-        let mut first = ActiveGame::new(0, &openings);
-        let second = ActiveGame::new(1, &openings);
+        let openings = [601, 999].map(|n| Opening {
+            game: opening.clone(),
+            visits: NonZeroU32::new(n).unwrap(),
+        });
+        for id in 0..4 {
+            let expected = [601, 999][id as usize / 2];
+            let equal = ActiveGame::new(id, &openings, 1.0);
+            assert_eq!(equal.visits.map(NonZeroU32::get), [expected; 2]);
+            let scaled = ActiveGame::new(id, &openings, 2.0);
+            assert_eq!(scaled.visits.map(NonZeroU32::get), [expected, expected * 2]);
+        }
+        let mut first = ActiveGame::new(0, &openings, 1.0);
+        let second = ActiveGame::new(1, &openings, 1.0);
         assert_eq!(first.game.turn(), Color::Black);
         assert_eq!(second.game.turn(), Color::Black);
         assert_eq!(first.player(), 0);
@@ -467,7 +495,7 @@ mod tests {
         let mv = first.game.legal_moves()[0];
         first.game.play_legal(mv);
         assert_eq!(second.game.turn(), Color::Black);
-        assert_eq!(openings[0].turn(), Color::Black);
+        assert_eq!(openings[0].game.turn(), Color::Black);
     }
 
     #[test]

@@ -1,12 +1,7 @@
-use super::{ActiveGame, Outcome, SearchSettings};
-use crate::{chess::Game, mcts::Leaf, model_evaluator::Input};
+use super::{ActiveGame, Opening, Outcome, SearchSettings};
+use crate::{mcts::Leaf, model_evaluator::Input};
 use chess_network::inference::Prediction;
-use std::{
-    collections::BTreeMap,
-    num::{NonZeroU16, NonZeroU32},
-    ops::Range,
-    sync::Mutex,
-};
+use std::{collections::BTreeMap, num::NonZeroU16, ops::Range, sync::Mutex};
 
 pub(super) struct Work {
     pub ids: Range<u64>,
@@ -29,14 +24,14 @@ pub(super) struct Group {
 }
 
 impl Group {
-    pub fn new(n: usize, work: &Mutex<Work>, openings: &[Game]) -> Self {
+    pub fn new(n: usize, work: &Mutex<Work>, openings: &[Opening], ratio: f64) -> Self {
         let games = work
             .lock()
             .unwrap()
             .ids
             .by_ref()
             .take(n)
-            .map(|id| Some(ActiveGame::new(id, openings)))
+            .map(|id| Some(ActiveGame::new(id, openings, ratio)))
             .collect();
         Self {
             games,
@@ -48,8 +43,8 @@ impl Group {
         &mut self,
         predictions: Vec<Prediction>,
         work: &Mutex<Work>,
-        openings: &[Game],
-        visits: [NonZeroU32; 2],
+        openings: &[Opening],
+        ratio: f64,
         settings: &[SearchSettings; 2],
         leaves_per_game: NonZeroU16,
     ) -> Option<(usize, Vec<Input>)> {
@@ -74,7 +69,7 @@ impl Group {
                 }
                 let count = game.searches[side].collect_leaves(
                     &game.game,
-                    visits[side],
+                    game.visits[side],
                     &settings[side],
                     leaves_per_game.get().into(),
                     |leaf| self.pending.push((i, leaf)),
@@ -89,7 +84,10 @@ impl Group {
                     };
                     let mut work = work.lock().unwrap();
                     work.results.insert(game.id, points);
-                    *slot = work.ids.next().map(|id| ActiveGame::new(id, openings));
+                    *slot = work
+                        .ids
+                        .next()
+                        .map(|id| ActiveGame::new(id, openings, ratio));
                 }
             }
             if !self.pending.is_empty() {
@@ -104,6 +102,8 @@ impl Group {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chess::Game;
+    use std::num::NonZeroU32;
 
     #[test]
     fn score_waits_for_both_games_of_the_next_pair() {
@@ -120,7 +120,10 @@ mod tests {
 
     #[test]
     fn search_settings_and_reused_visits_follow_the_player_across_colors() {
-        let openings = [Game::default()];
+        let openings = [Opening {
+            game: Game::default(),
+            visits: NonZeroU32::new(2).unwrap(),
+        }];
         let visits = [2, 7].map(|n| NonZeroU32::new(n).unwrap());
         let control = SearchSettings {
             root_move: crate::settings::RootMove::Visits {},
@@ -145,9 +148,9 @@ mod tests {
                 ids: id..id + 1,
                 results: Default::default(),
             });
-            let mut group = Group::new(1, &work, &openings);
+            let mut group = Group::new(1, &work, &openings, 3.5);
             let mut predictions = Vec::new();
-            let mut expected_game = openings[0].clone();
+            let mut expected_game = openings[0].game.clone();
             let candidate_color = group.games[0].as_ref().unwrap().candidate_color();
             for ply in 0..5 {
                 let expected = usize::from(expected_game.turn() == candidate_color);
@@ -163,7 +166,7 @@ mod tests {
                             std::mem::take(&mut predictions),
                             &work,
                             &openings,
-                            visits,
+                            3.5,
                             &settings,
                             NonZeroU16::MIN,
                         )
