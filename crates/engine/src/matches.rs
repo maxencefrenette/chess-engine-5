@@ -96,7 +96,6 @@ pub struct Options {
     baseline_visits_per_move: NonZeroU32,
     max_pairs: u64,
     min_passed_gainer_pairs: u64,
-    seed: u64,
     sprt: SprtPresets,
 }
 
@@ -219,12 +218,13 @@ fn validate_matched_speed(timings: [[f64; 2]; 31]) -> io::Result<()> {
 
 pub fn run(
     options: Options,
+    seed: u64,
     mode: Mode,
     matched_speed: bool,
     players: [&ModelEvaluator; 2],
     settings: [SearchSettings; 2],
 ) -> io::Result<()> {
-    let openings = load_openings(&options)?;
+    let openings = load_openings(&options, seed)?;
     play(&options, &openings, mode, matched_speed, players, settings)?;
     Ok(())
 }
@@ -235,29 +235,26 @@ struct MatchResult {
     candidate_visits: NonZeroU32,
 }
 
-fn load_openings(options: &Options) -> io::Result<Vec<Game>> {
+fn load_openings(options: &Options, seed: u64) -> io::Result<Vec<Game>> {
     if options.batch == 0 || options.max_pairs == 0 || options.max_pairs > u64::MAX / 2 {
         return Err(io::Error::other(
             "batch must be positive and max pairs must be positive and fit twice in u64",
         ));
     }
-    let openings = chess_opening_book::load(
-        &options.opening_book,
-        options.max_pairs as usize,
-        options.seed,
-    )?
-    .into_iter()
-    .map(|fen| {
-        let game = Game::from_fen(&fen)
-            .map_err(|error| io::Error::other(format!("opening {fen}: {error}")))?;
-        if game.outcome().is_some() {
-            return Err(io::Error::other(format!("terminal opening: {fen}")));
-        }
-        Ok(game)
-    })
-    .collect::<io::Result<Vec<_>>>()?;
+    let openings =
+        chess_opening_book::load(&options.opening_book, options.max_pairs as usize, seed)?
+            .into_iter()
+            .map(|fen| {
+                let game = Game::from_fen(&fen)
+                    .map_err(|error| io::Error::other(format!("opening {fen}: {error}")))?;
+                if game.outcome().is_some() {
+                    return Err(io::Error::other(format!("terminal opening: {fen}")));
+                }
+                Ok(game)
+            })
+            .collect::<io::Result<Vec<_>>>()?;
     println!(
-        "opening_book={} pairs={}",
+        "opening_book={} pairs={} seed={seed}",
         options.opening_book,
         openings.len()
     );
@@ -329,13 +326,8 @@ fn play(
         );
     }
     println!(
-        "batch match; batch={} leaves_per_game={} visits baseline={} candidate={} max_pairs={} seed={}",
-        options.batch,
-        options.leaves_per_game,
-        visits[0],
-        visits[1],
-        options.max_pairs,
-        options.seed
+        "batch match; batch={} leaves_per_game={} visits baseline={} candidate={} max_pairs={}",
+        options.batch, options.leaves_per_game, visits[0], visits[1], options.max_pairs
     );
 
     let mut accepted = None;

@@ -25,28 +25,32 @@ pub fn repo_config_path(name: &str) -> String {
     format!("{}/../../config/{name}", env!("CARGO_MANIFEST_DIR"))
 }
 
+#[derive(clap::Args)]
+pub struct ConfigArgs {
+    /// Path to the TOML configuration.
+    #[arg(long, global = true, value_name = "PATH")]
+    pub config: Option<String>,
+    /// Override a configuration field. May be repeated.
+    #[arg(long, global = true, value_name = "KEY=VALUE")]
+    pub set: Vec<String>,
+}
+
+impl ConfigArgs {
+    pub fn load<T: TomlConfig>(&self, default: &str) -> Result<T, Box<dyn Error>> {
+        T::from_overrides(self.config.as_deref().unwrap_or(default), &self.set)
+    }
+}
+
 pub trait TomlConfig: DeserializeOwned {
     fn from_repo_file(name: &str) -> Result<Self, Box<dyn Error>> {
         Self::from_file(&repo_config_path(name))
     }
 
     fn from_file(path: &str) -> Result<Self, Box<dyn Error>> {
-        Self::load(path, std::iter::empty())
+        Self::from_overrides(path, &[])
     }
 
-    fn load(default: &str, mut args: impl Iterator<Item = String>) -> Result<Self, Box<dyn Error>> {
-        let mut path = None;
-        let mut overrides = Vec::new();
-        while let Some(flag) = args.next() {
-            match flag.as_str() {
-                "--config" if path.is_none() => {
-                    path = Some(args.next().ok_or("--config needs a path")?)
-                }
-                "--set" => overrides.push(args.next().ok_or("--set needs KEY=VALUE")?),
-                _ => return Err(format!("unexpected argument {flag}").into()),
-            }
-        }
-        let path = path.as_deref().unwrap_or(default);
+    fn from_overrides(path: &str, overrides: &[String]) -> Result<Self, Box<dyn Error>> {
         let text = fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
         let mut config: Value =
             toml::from_str(&text).map_err(|error| format!("{path}: {error}"))?;

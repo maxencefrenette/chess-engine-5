@@ -67,6 +67,7 @@ impl Gauntlet {
     pub fn run(
         self,
         mut options: Options,
+        seed: u64,
         settings: SearchSettings,
         matched_speed: bool,
     ) -> Result<(), Box<dyn Error>> {
@@ -82,13 +83,9 @@ impl Gauntlet {
             }
         }
         options.max_pairs = self.pairs.get();
-        let openings = load_openings(&options)?;
+        let openings = load_openings(&options, seed)?;
         let baseline = ModelEvaluator::load(&options.baseline_dir, options.device)?;
-        println!(
-            "baseline={} seed={}",
-            options.baseline_dir.display(),
-            options.seed
-        );
+        println!("baseline={}", options.baseline_dir.display());
         let mut results = Vec::new();
         for (name, candidate) in self.candidates {
             println!("Gauntlet candidate {name}");

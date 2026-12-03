@@ -4,6 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 
 [dependencies]
+clap.workspace = true
 libm = "0.2"
 rand = "0.9"
 rand_chacha = "0.9"

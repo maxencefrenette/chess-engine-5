@@ -1,6 +1,12 @@
-use std::{env, error::Error, process::ExitCode};
+use std::{error::Error, process::ExitCode};
 
-use chess_config::TomlConfig;
+use clap::Parser;
+
+#[derive(Parser)]
+struct Cli {
+    #[command(flatten)]
+    config: chess_config::ConfigArgs,
+}
 
 mod config;
 mod data;
@@ -10,7 +16,7 @@ mod reply;
 mod train;
 
 fn run() -> Result<(), Box<dyn Error>> {
-    let config = config::Config::load("config/training.toml", env::args().skip(1))?;
+    let config: config::Config = Cli::parse().config.load("config/training.toml")?;
     let device = config.device.try_into()?;
     train::run(config, &device)
 }
