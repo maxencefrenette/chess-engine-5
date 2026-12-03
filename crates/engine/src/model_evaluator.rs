@@ -1,13 +1,7 @@
-use std::{
-    io,
-    path::{Path, PathBuf},
-};
+use std::{io, path::Path};
 
 use chess_config::DeviceConfig;
-use chess_network::{
-    inference::{InferenceModel, Prediction},
-    value::ValueConfig,
-};
+use chess_network::inference::{InferenceModel, Prediction};
 
 use crate::{
     chess::{Color, Game},
@@ -30,19 +24,13 @@ impl Leaf {
 
 pub struct ModelEvaluator {
     model: InferenceModel,
-    pub(crate) model_dir: PathBuf,
 }
 
 impl ModelEvaluator {
     pub fn load(model_dir: &Path, device: DeviceConfig) -> io::Result<Self> {
         Ok(Self {
             model: InferenceModel::load(model_dir, device)?,
-            model_dir: model_dir.into(),
         })
-    }
-
-    pub(crate) fn value_config(&self) -> ValueConfig {
-        self.model.value_config()
     }
 
     pub(crate) fn evaluate(&self, batch: Vec<Input>) -> io::Result<Vec<Prediction>> {

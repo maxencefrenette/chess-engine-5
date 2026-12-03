@@ -30,23 +30,25 @@ pub struct Dataset {
     pub estimated_generation_seconds: f64,
 }
 
-pub fn curriculum_shards<'a>(
+pub fn source_shards<'a>(
     datasets: impl IntoIterator<Item = &'a Path>,
 ) -> Result<Vec<Vec<PathBuf>>> {
     let mut seen = BTreeSet::new();
-    let mut phases = Vec::new();
+    let mut sources = Vec::new();
     for dataset in datasets {
         let shards = discover_shards(dataset)?;
         for shard in &shards {
             if !seen.insert(fs::canonicalize(shard)?) {
-                return Err(
-                    format!("curriculum uses shard {} more than once", shard.display()).into(),
-                );
+                return Err(format!(
+                    "training sources use shard {} more than once",
+                    shard.display()
+                )
+                .into());
             }
         }
-        phases.push(shards);
+        sources.push(shards);
     }
-    Ok(phases)
+    Ok(sources)
 }
 
 pub fn load(
@@ -305,16 +307,16 @@ mod tests {
     }
 
     #[test]
-    fn curriculum_rejects_a_shard_selected_by_both_directory_and_file() -> Result<()> {
+    fn sources_reject_a_shard_selected_by_both_directory_and_file() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let shard = dir.path().join("one.parquet");
         fs::File::create(&shard)?;
         let other = tempfile::NamedTempFile::new()?;
         assert_eq!(
-            curriculum_shards([dir.path(), other.path()])?,
+            source_shards([dir.path(), other.path()])?,
             [vec![shard.clone()], vec![other.path().to_owned()]]
         );
-        assert!(curriculum_shards([dir.path(), &shard]).is_err());
+        assert!(source_shards([dir.path(), &shard]).is_err());
         Ok(())
     }
 

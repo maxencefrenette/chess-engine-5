@@ -1,15 +1,21 @@
-model = "/data/chess/chess-engine-5/models/2026.12.01-night/attack-types/refresh/successor"
+model = "/data/chess/chess-engine-5/models/2026.12.02-day/interleaved-visits/mix-50"
 output_dir = "/data/chess/chess-engine-5/training-data"
 device = "cuda"
-total_games = 12500
 games_per_shard = 500
 batch = 256
 leaves_per_game = 4
 search_threads = 2
-visits_per_move = 800
 seed = 42
 temperature = 1.0
 cooling = { mode = "after", ply = 25, temperature = 0.5 }
+
+[[sources]]
+visits_per_move = 400
+total_games = 11100
+
+[[sources]]
+visits_per_move = 800
+total_games = 9500
 
 [search]
 root_move = { mode = "visits" }

@@ -3,13 +3,12 @@ use std::{fmt::Write, fs, time::Instant};
 use candle_core::{DType, Device, Tensor};
 use candle_nn::{VarBuilder, VarMap, ops::log_softmax};
 use chess_network::{Net, checkpoint};
-use rand::{SeedableRng, seq::SliceRandom};
-use rand_chacha::ChaCha8Rng;
 use serde_json::json;
 
 use crate::{
     config::{Config, OptimizerConfig},
     data::{self, Batch, Result},
+    interleave,
 };
 
 const GENERATION_BUDGET_WEIGHT: f64 = 1.0;
@@ -79,48 +78,46 @@ pub fn run(config: Config, device: &Device) -> Result<()> {
         ref optimizer,
         seed,
         value_loss_weight,
-        ref curriculum,
+        ref sources,
         model,
         ..
     } = config;
     let OptimizerConfig::Adamw(adamw) = optimizer;
     let batch_size = batch_size.get();
-    if curriculum.is_empty() {
-        return Err("curriculum must contain at least one phase".into());
-    }
     if output_dir.exists() {
         return Err(format!("output already exists: {}", output_dir.display()).into());
     }
     let setup_started = Instant::now();
-    let shards = data::curriculum_shards(curriculum.iter().map(|step| step.dataset.as_path()))?;
-    let datasets = curriculum
+    let shards = data::source_shards(sources.iter().map(|source| source.dataset.as_path()))?;
+    let datasets = sources
         .iter()
         .zip(shards)
         .enumerate()
-        .map(|(index, (step, shards))| {
+        .map(|(index, (source, shards))| {
             data::load(
                 &shards,
                 &config,
-                step.num_positions.get(),
-                index + 1 == curriculum.len(),
+                source.num_positions.get(),
+                index + 1 == sources.len(),
             )
-            .map_err(|error| format!("dataset {}: {error}", step.dataset.display()).into())
+            .map_err(|error| format!("dataset {}: {error}", source.dataset.display()).into())
         })
         .collect::<Result<Vec<_>>>()?;
-    let phase_steps = curriculum
+    let held_out = datasets
+        .last()
+        .ok_or("at least one training source is required")?;
+    let plans = sources
         .iter()
         .zip(&datasets)
-        .enumerate()
-        .map(|(index, (step, data))| {
-            step.optimizer_steps(data.train.len(), batch_size)
-                .map_err(|error| format!("curriculum phase {}: {error}", index + 1).into())
+        .map(|(source, data)| {
+            interleave::Source::new(&data.train, source.epochs, batch_size)
+                .map_err(|error| format!("dataset {}: {error}", source.dataset.display()).into())
         })
         .collect::<Result<Vec<_>>>()?;
-    let planned_steps = phase_steps
+    let planned_steps = plans
         .iter()
-        .try_fold(0usize, |total, &steps| total.checked_add(steps))
-        .ok_or("total curriculum optimizer steps overflow")?;
-    let held_out = datasets.last().expect("validated non-empty curriculum");
+        .try_fold(0usize, |total, source| total.checked_add(source.steps))
+        .ok_or("total optimizer steps overflow")?;
     let mut value_labels: Vec<_> = datasets
         .iter()
         .flat_map(|data| data.value_labels_per_game.iter().copied())
@@ -161,86 +158,64 @@ pub fn run(config: Config, device: &Device) -> Result<()> {
         })
         .transpose()?;
     let mut optimizer = crate::packed_adamw::PackedAdamW::new(parameters.all_vars(), adamw.into())?;
-    let mut rng = ChaCha8Rng::seed_from_u64(seed);
     let mut history = Vec::with_capacity(planned_steps.div_ceil(METRICS_INTERVAL));
     device.synchronize()?;
     let training_started = Instant::now();
     let setup_seconds = training_started.duration_since(setup_started).as_secs_f64();
-    let mut optimizer_steps = 0usize;
+    let mut examples = interleave::examples(&plans, seed);
+    let mut batch_rows = Vec::with_capacity(batch_size);
     let mut positions_seen = 0;
     let mut window_totals = LossTotals::default();
-    let mut epoch = 0;
-    let mut phase_metrics = Vec::with_capacity(curriculum.len());
-    let mut completed_epochs = 0;
-    let mut partial_epoch_positions = 0;
-    for (index, (data, phase_steps)) in datasets.iter().zip(phase_steps).enumerate() {
-        let rows = &data.train;
-        let mut indices: Vec<_> = (0..rows.len()).collect();
-        let steps_per_epoch = rows.len().div_ceil(batch_size);
-        let end_step = optimizer_steps + phase_steps;
-        let phase_start = positions_seen;
-        for _ in 0..phase_steps.div_ceil(steps_per_epoch) {
-            epoch += 1;
-            let epoch_started = Instant::now();
-            indices.shuffle(&mut rng);
-            let mut totals = LossTotals::default();
-            for chunk in indices.chunks(batch_size).take(end_step - optimizer_steps) {
-                let batch = Batch::new(chunk.iter().map(|&i| &rows[i]), device)?;
-                let (policy, wdl, encoded) = batch.inputs.logits_with_features(&net)?;
-                let [policy, value] = losses((policy, wdl), &batch)?;
-                let mut objective = (&policy + (&value * value_loss_weight)?)?;
-                if let (Some(head), Some(target)) = (&reply_head, &batch.reply) {
-                    objective =
-                        (objective + (head.loss(&encoded, target)? * config.reply_weight)?)?;
-                }
-                let lr =
-                    adamw.learning_rate * adamw.schedule.multiplier(optimizer_steps, planned_steps);
-                optimizer.step(&objective.backward()?, lr)?;
-                optimizer_steps += 1;
-                positions_seen += chunk.len();
-                let policy = f64::from(policy.to_scalar::<f32>()?);
-                let wdl = f64::from(value.to_scalar::<f32>()?);
-                totals.add(policy, wdl, chunk.len(), batch.value_count);
-                window_totals.add(policy, wdl, chunk.len(), batch.value_count);
-                if optimizer_steps.is_multiple_of(METRICS_INTERVAL)
-                    || optimizer_steps == planned_steps
-                {
-                    let [policy, wdl] = window_totals.means();
-                    history.push(TrainingSample {
-                        policy,
-                        wdl,
-                        lr,
-                        elapsed: training_started.elapsed().as_secs_f64(),
-                        step: optimizer_steps,
-                        positions: positions_seen,
-                        epoch,
-                    });
-                    window_totals = LossTotals::default();
-                }
-            }
-            let [policy, value] = totals.means();
+    let mut epoch_totals = LossTotals::default();
+    // Each source contributes its batch sizes, including tails. The examples come from the mix.
+    for (index, size) in plans
+        .iter()
+        .flat_map(interleave::Source::batch_sizes)
+        .enumerate()
+    {
+        batch_rows.clear();
+        batch_rows.extend(examples.by_ref().take(size));
+        assert_eq!(batch_rows.len(), size);
+        let batch = Batch::new(batch_rows.iter().copied(), device)?;
+        let (policy, wdl, encoded) = batch.inputs.logits_with_features(&net)?;
+        let [policy, value] = losses((policy, wdl), &batch)?;
+        let mut objective = (&policy + (&value * value_loss_weight)?)?;
+        if let (Some(head), Some(target)) = (&reply_head, &batch.reply) {
+            objective = (objective + (head.loss(&encoded, target)? * config.reply_weight)?)?;
+        }
+        let lr = adamw.learning_rate * adamw.schedule.multiplier(index, planned_steps);
+        optimizer.step(&objective.backward()?, lr)?;
+        let step = index + 1;
+        let previous_epoch = positions_seen / train_positions;
+        positions_seen += size;
+        let policy = f64::from(policy.to_scalar::<f32>()?);
+        let wdl = f64::from(value.to_scalar::<f32>()?);
+        epoch_totals.add(policy, wdl, size, batch.value_count);
+        window_totals.add(policy, wdl, size, batch.value_count);
+        if step.is_multiple_of(METRICS_INTERVAL) || step == planned_steps {
+            let [policy, wdl] = window_totals.means();
+            history.push(TrainingSample {
+                policy,
+                wdl,
+                lr,
+                elapsed: training_started.elapsed().as_secs_f64(),
+                step,
+                positions: positions_seen,
+                epoch: positions_seen.div_ceil(train_positions),
+            });
+            window_totals = LossTotals::default();
+        }
+        if positions_seen / train_positions > previous_epoch || step == planned_steps {
+            let [policy, value] = epoch_totals.means();
             if !policy.is_finite() || !value.is_finite() {
                 return Err("non-finite training loss".into());
             }
-            println!(
-                "epoch {epoch}: {}/{} positions; train policy {policy:.4}, WDL {value:.4}, {:.1}s",
-                totals.positions,
-                rows.len(),
-                epoch_started.elapsed().as_secs_f64()
-            );
+            println!("step {step}/{planned_steps}: train policy {policy:.4}, WDL {value:.4}");
+            epoch_totals = LossTotals::default();
         }
-        let phase_completed = phase_steps / steps_per_epoch;
-        completed_epochs += phase_completed;
-        partial_epoch_positions = (phase_steps % steps_per_epoch) * batch_size;
-        phase_metrics.push(json!({
-            "phase": index + 1,
-            "positions": rows.len(),
-            "optimizer_steps": phase_steps,
-            "positions_seen": positions_seen - phase_start,
-            "epochs": (positions_seen - phase_start) as f64 / rows.len() as f64,
-        }));
     }
     device.synchronize()?;
+    assert!(examples.next().is_none());
     let evaluation_started = Instant::now();
     let training_seconds = evaluation_started
         .duration_since(training_started)
@@ -292,17 +267,30 @@ pub fn run(config: Config, device: &Device) -> Result<()> {
     device.synchronize()?;
     let evaluation_seconds = evaluation_started.elapsed().as_secs_f64();
 
+    let completed_epochs = positions_seen / train_positions;
+    let partial_epoch_positions = positions_seen % train_positions;
     println!(
-        "epochs: {completed_epochs} complete, {partial_epoch_positions}/{} positions in a partial epoch",
-        held_out.train.len()
+        "epochs: {completed_epochs} complete, {partial_epoch_positions}/{train_positions} positions in a partial epoch"
     );
 
+    let source_metrics: Vec<_> = sources
+        .iter()
+        .zip(&plans)
+        .map(|(source, plan)| {
+            json!({
+                "dataset": source.dataset,
+                "positions": plan.rows.len(),
+                "positions_seen": plan.positions_seen,
+                "epochs": plan.positions_seen as f64 / plan.rows.len() as f64,
+            })
+        })
+        .collect();
     let metrics = json!({
         "estimated_generation_seconds": generation_seconds,
         "completed_epochs": completed_epochs,
         "partial_epoch_positions": partial_epoch_positions,
-        "optimizer_steps": optimizer_steps,
-        "training_phases": phase_metrics,
+        "optimizer_steps": planned_steps,
+        "training_sources": source_metrics,
         "setup_seconds": setup_seconds,
         "training_seconds": training_seconds,
         "evaluation_seconds": evaluation_seconds,
@@ -347,7 +335,7 @@ pub fn run(config: Config, device: &Device) -> Result<()> {
     println!("training target preparation: {target_seconds:.2}s charged");
     println!("saved {}", output_dir.display());
     println!(
-        "runtime: {timed_seconds:.2}s timed (training, held-out evaluation, and save); {setup_seconds:.2}s setup excluded; {optimizer_steps} optimizer steps ({training_seconds:.2}s training, {evaluation_seconds:.2}s held-out evaluation)"
+        "runtime: {timed_seconds:.2}s timed (training, held-out evaluation, and save); {setup_seconds:.2}s setup excluded; {planned_steps} optimizer steps ({training_seconds:.2}s training, {evaluation_seconds:.2}s held-out evaluation)"
     );
     let spent = timed_seconds + GENERATION_BUDGET_WEIGHT * generation_seconds;
     println!(

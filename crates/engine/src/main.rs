@@ -88,8 +88,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if command == "self-play" && device == DeviceConfig::Cpu {
         let config = self_play::Config::load("config/datagen.toml", args)?;
         let model = ModelEvaluator::load(&config.model, config.device)?;
-        let run = self_play::generate(&config, &model)?;
-        println!("{}", run.display());
+        for source in self_play::generate(&config, &model)? {
+            println!("{}", source.display());
+        }
         return Ok(());
     }
     match command.as_str() {

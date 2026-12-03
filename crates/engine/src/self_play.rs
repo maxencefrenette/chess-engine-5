@@ -1,7 +1,8 @@
 use std::{
     env, fs,
     num::{NonZeroU16, NonZeroUsize},
-    path::PathBuf,
+    ops::Range,
+    path::{Path, PathBuf},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -22,17 +23,22 @@ pub struct Config {
     pub model: PathBuf,
     pub device: chess_config::DeviceConfig,
     output_dir: PathBuf,
-    total_games: NonZeroUsize,
+    sources: Vec<Source>,
     games_per_shard: NonZeroUsize,
     batch: NonZeroUsize,
     leaves_per_game: NonZeroUsize,
     search_threads: NonZeroUsize,
-    visits_per_move: NonZeroU16,
     search: SearchSettings,
     seed: u64,
     #[range(min = 0.0)]
     temperature: f64,
     cooling: Cooling,
+}
+
+#[chess_config::toml_config]
+struct Source {
+    visits_per_move: NonZeroU16,
+    total_games: NonZeroUsize,
 }
 
 #[chess_config::toml_config]
@@ -73,10 +79,15 @@ impl ActiveGame {
         }
     }
 
-    fn collect(&mut self, config: &Config, collect: impl FnMut(Leaf)) -> Option<i8> {
+    fn collect(
+        &mut self,
+        config: &Config,
+        visits_per_move: NonZeroU16,
+        collect: impl FnMut(Leaf),
+    ) -> Option<i8> {
         if self.search.collect_leaves(
             &self.game,
-            config.visits_per_move.into(),
+            visits_per_move.into(),
             &config.search,
             config.leaves_per_game.get(),
             collect,
@@ -137,15 +148,49 @@ impl ActiveGame {
 mod scheduler;
 use scheduler::play_games;
 
-pub fn generate(config: &Config, model: &ModelEvaluator) -> Result<PathBuf> {
+pub fn generate(config: &Config, model: &ModelEvaluator) -> Result<Vec<PathBuf>> {
+    let total = config
+        .sources
+        .iter()
+        .try_fold(0usize, |n, source| n.checked_add(source.total_games.get()))
+        .ok_or("total game count overflow")?;
+    if total == 0 {
+        return Err("at least one datagen source is required".into());
+    }
     let version = config.output_dir.join(format!("v{FORMAT_VERSION}"));
     fs::create_dir_all(&version)?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     let run = version.join(format!("{now}-{}", std::process::id()));
     fs::create_dir(&run)?;
-    eprintln!("Writing self-play run to {}", run.display());
+    eprintln!("Generating {total} games in {}", run.display());
 
-    let total_games = config.total_games.get();
+    let mut first_game = 0;
+    let mut directories = Vec::new();
+    for (index, source) in config.sources.iter().enumerate() {
+        let visits = source.visits_per_move;
+        let dir = run.join(format!("source-{index}-{visits}-visits"));
+        fs::create_dir(&dir)?;
+        let end = first_game + source.total_games.get();
+        eprintln!(
+            "Generating {} games at {visits} visits in {}",
+            source.total_games,
+            dir.display()
+        );
+        generate_source(config, model, visits, first_game..end, &dir)?;
+        directories.push(dir);
+        first_game = end;
+    }
+    Ok(directories)
+}
+
+fn generate_source(
+    config: &Config,
+    model: &ModelEvaluator,
+    visits: NonZeroU16,
+    ids: Range<usize>,
+    dir: &Path,
+) -> Result<()> {
+    let total_games = ids.len();
     let games_per_shard = config.games_per_shard.get();
     let mut generation_seconds = 0.;
     let mut evaluated_leaves = 0u64;
@@ -154,10 +199,10 @@ pub fn generate(config: &Config, model: &ModelEvaluator) -> Result<PathBuf> {
     let mut white_wins = 0;
     let mut black_wins = 0;
     let mut draws = 0;
-    for start in (0..total_games).step_by(games_per_shard) {
-        let end = start.saturating_add(games_per_shard).min(total_games);
+    for start in ids.clone().step_by(games_per_shard) {
+        let end = start.saturating_add(games_per_shard).min(ids.end);
         let started = Instant::now();
-        let games = play_games(config, start..end, |batch| {
+        let games = play_games(config, visits, start..end, |batch| {
             evaluated_leaves += batch.len() as u64;
             model.evaluate(batch)
         })?;
@@ -167,7 +212,7 @@ pub fn generate(config: &Config, model: &ModelEvaluator) -> Result<PathBuf> {
         let generation_ns_per_position =
             u64::try_from(elapsed.as_nanos() / shard_positions as u128)?;
         write_shard(
-            &run,
+            dir,
             shards,
             games
                 .iter()
@@ -183,7 +228,8 @@ pub fn generate(config: &Config, model: &ModelEvaluator) -> Result<PathBuf> {
                 _ => draws += 1,
             }
         }
-        eprintln!("{end}/{total_games} games, {positions} positions, {shards} shards");
+        let completed = end - ids.start;
+        eprintln!("{completed}/{total_games} games, {positions} positions, {shards} shards");
     }
 
     let manifest = json!({
@@ -191,6 +237,7 @@ pub fn generate(config: &Config, model: &ModelEvaluator) -> Result<PathBuf> {
         "generation_seconds": generation_seconds,
         "evaluated_leaves": evaluated_leaves,
         "seed": config.seed,
+        "first_game_id": ids.start,
         "engine_version": env!("CARGO_PKG_VERSION"),
         "engine_revision": env::var("CE5_ENGINE_REVISION").ok(),
         "games": total_games,
@@ -201,12 +248,9 @@ pub fn generate(config: &Config, model: &ModelEvaluator) -> Result<PathBuf> {
         "black_wins": black_wins,
         "draws": draws,
         "start_position": "standard",
-        "visits_per_move": config.visits_per_move.get(),
-        "root_move": config.search.root_move,
-        "reuse_subtree": config.search.reuse_subtree,
-        "value": model.value_config(),
-        "priors": "smolgen-policy-v1",
-        "checkpoint": model.model_dir,
+        "visits_per_move": visits,
+        "search": config.search,
+        "checkpoint": config.model,
         "device": config.device,
         "game_batch": config.batch.get(),
         "search_threads": config.search_threads.get(),
@@ -214,16 +258,11 @@ pub fn generate(config: &Config, model: &ModelEvaluator) -> Result<PathBuf> {
         "sampling": "chacha8-stream-per-game; temperature applied to root visits",
         "temperature": config.temperature,
         "cooling": config.cooling,
-        "exploration": config.search.exploration,
-        "root_exploration": config.search.root_exploration,
-        "first_play": config.search.first_play,
-        "pending_value": config.search.pending_value,
-        "policy_temperature": config.search.policy_temperature,
     });
-    let partial = run.join("manifest.json.partial");
+    let partial = dir.join("manifest.json.partial");
     fs::write(&partial, format!("{manifest:#}\n"))?;
-    fs::rename(partial, run.join("manifest.json"))?;
-    Ok(run)
+    fs::rename(partial, dir.join("manifest.json"))?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -234,7 +273,7 @@ mod tests {
     #[test]
     fn queued_workers_finish_when_inference_fails() -> Result<()> {
         let config = Config::from_repo_file("datagen.toml")?;
-        let result = play_games(&config, 0..16, |_| {
+        let result = play_games(&config, config.sources[0].visits_per_move, 0..16, |_| {
             Err(std::io::Error::other("failed inference"))
         });
         assert_eq!(result.err().unwrap().to_string(), "failed inference");
@@ -244,10 +283,10 @@ mod tests {
     #[test]
     fn refilling_preserves_seeded_games_and_ids() -> Result<()> {
         let mut config = Config::from_repo_file("datagen.toml")?;
-        config.visits_per_move = NonZeroU16::new(4).unwrap();
+        let visits = NonZeroU16::new(4).unwrap();
         config.search_threads = NonZeroUsize::new(2).unwrap();
         let run = |config: &Config| {
-            play_games(config, 5..12, |pending| {
+            play_games(config, visits, 5..12, |pending| {
                 assert!(pending.len() <= config.batch.get() * config.leaves_per_game.get());
                 Ok(pending
                     .iter()
@@ -270,7 +309,7 @@ mod tests {
                         .iter()
                         .map(|(_, visits)| u32::from(*visits))
                         .sum::<u32>(),
-                    u32::from(config.visits_per_move.get()),
+                    u32::from(visits.get()),
                 );
             }
         }

@@ -52,9 +52,7 @@ pub trait TomlConfig: DeserializeOwned {
             toml::from_str(&text).map_err(|error| format!("{path}: {error}"))?;
         for entry in overrides {
             let (key, raw) = entry.split_once('=').ok_or("--set needs KEY=VALUE")?;
-            let target = key
-                .split('.')
-                .try_fold(&mut config, |node, part| node.get_mut(part))
+            let target = config_field(&mut config, key)
                 .ok_or_else(|| format!("unknown config key {key}"))?;
             *target = if target.is_str() {
                 Value::String(raw.into())
@@ -71,6 +69,13 @@ pub trait TomlConfig: DeserializeOwned {
             .try_into()
             .map_err(|error| format!("{path}: {error}").into())
     }
+}
+
+fn config_field<'a>(config: &'a mut Value, key: &str) -> Option<&'a mut Value> {
+    key.split('.').try_fold(config, |node, part| match node {
+        Value::Array(items) => items.get_mut(part.parse::<usize>().ok()?),
+        _ => node.get_mut(part),
+    })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
@@ -97,5 +102,19 @@ impl std::fmt::Display for DeviceConfig {
             Self::Cpu => "cpu",
             Self::Cuda => "cuda",
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn indexed_override_changes_only_the_selected_entry() -> Result<(), Box<dyn Error>> {
+        let mut config: Value = toml::from_str("items = [{n=1}, {n=2}]")?;
+        *config_field(&mut config, "items.1.n").unwrap() = Value::Integer(3);
+        assert_eq!(config, toml::from_str("items = [{n=1}, {n=3}]")?);
+        assert!(config_field(&mut config, "items.2.n").is_none());
+        Ok(())
     }
 }

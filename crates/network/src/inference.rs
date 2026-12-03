@@ -8,11 +8,8 @@ use chess_config::DeviceConfig;
 use chess_data::Board;
 
 use crate::{
-    Net, SQUARES,
-    checkpoint::Checkpoint,
-    encode_position,
-    policy_inputs::PolicyInputs,
-    value::{ValueConfig, score_and_draw},
+    Net, SQUARES, checkpoint::Checkpoint, encode_position, policy_inputs::PolicyInputs,
+    value::score_and_draw,
 };
 
 pub struct Prediction {
@@ -39,10 +36,6 @@ impl InferenceModel {
             #[cfg(feature = "cuda")]
             cuda: std::sync::Mutex::new(cuda::Inference::default()),
         })
-    }
-
-    pub fn value_config(&self) -> ValueConfig {
-        self.net.config.value
     }
 
     pub fn evaluate(

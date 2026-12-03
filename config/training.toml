@@ -9,9 +9,15 @@ root_wdl_fraction = 0.5
 root_wdl_decay = 0.6
 value_loss_weight = 0.6
 
-[[curriculum]]
-dataset = "/data/chess/chess-engine-5/models/2026.12.01-night/attack-types/refresh/data/v4/1796209261683197930-3303494"
-num_positions = 1004600
+# Sources are interleaved during training. The last supplies the held-out games.
+[[sources]]
+dataset = "/data/chess/chess-engine-5/models/2026.12.02-day/400-to-800-curriculum/cheap/v4/1796235335789310489-3457921"
+num_positions = 597500
+epochs = 18.0
+
+[[sources]]
+dataset = "/data/chess/chess-engine-5/models/2026.12.02-day/refresh/data/v4/1796229870357565323-3426416"
+num_positions = 597500
 epochs = 18.0
 
 [optimizer]

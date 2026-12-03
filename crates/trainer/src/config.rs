@@ -2,8 +2,6 @@ use std::{num::NonZeroUsize, path::PathBuf};
 
 use chess_network::ModelConfig;
 
-use crate::data::Result;
-
 #[chess_config::toml_config]
 #[derive(serde::Serialize)]
 pub struct Config {
@@ -22,30 +20,17 @@ pub struct Config {
     pub(crate) root_wdl_decay: f64,
     #[range(min_exclusive = 0.0)]
     pub(crate) value_loss_weight: f64,
-    pub(crate) curriculum: Vec<CurriculumStep>,
+    pub(crate) sources: Vec<TrainingSource>,
     pub(crate) model: ModelConfig,
 }
 
 #[chess_config::toml_config]
 #[derive(serde::Serialize)]
-pub(crate) struct CurriculumStep {
+pub(crate) struct TrainingSource {
     pub(crate) dataset: PathBuf,
     pub(crate) num_positions: NonZeroUsize,
     #[range(min_exclusive = 0.0)]
     pub(crate) epochs: f64,
-}
-
-impl CurriculumStep {
-    pub(crate) fn optimizer_steps(&self, positions: usize, batch_size: usize) -> Result<usize> {
-        let batches_per_epoch = positions.div_ceil(batch_size);
-        let steps = (self.epochs * batches_per_epoch as f64).floor();
-        if !(1.0..usize::MAX as f64).contains(&steps) {
-            return Err(
-                "curriculum epochs must schedule at least one batch and fit in usize".into(),
-            );
-        }
-        Ok(steps as usize)
-    }
 }
 
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -119,26 +104,9 @@ impl Schedule {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chess_config::TomlConfig;
-    #[test]
-    fn curriculum_epochs_skip_fractional_steps() -> Result<()> {
-        let config = Config::from_repo_file("training.toml")?;
-        let mut step = config.curriculum.into_iter().next().unwrap();
-        step.epochs = 2.0;
-        assert_eq!(step.optimizer_steps(129, 128)?, 4);
-        step.epochs = 1.25;
-        assert_eq!(step.optimizer_steps(129, 128)?, 2);
-        step.epochs = 1.75;
-        assert_eq!(step.optimizer_steps(129, 128)?, 3);
-        step.epochs = 0.8;
-        assert_eq!(step.optimizer_steps(640, 128)?, 4);
-        step.epochs = 0.0;
-        assert!(step.optimizer_steps(129, 128).is_err());
-        Ok(())
-    }
 
     #[test]
-    fn cosine_schedule_warms_up_and_reaches_its_floor() -> Result<()> {
+    fn cosine_schedule_warms_up_and_reaches_its_floor() {
         let schedule = Schedule::Cosine {
             warmup_fraction: 0.05,
             min_ratio: 0.1,
@@ -148,6 +116,5 @@ mod tests {
         assert_eq!(schedule.multiplier(5, 100), 1.0);
         assert!(schedule.multiplier(50, 100) < 1.0);
         assert!((schedule.multiplier(99, 100) - 0.1).abs() < 1e-12);
-        Ok(())
     }
 }

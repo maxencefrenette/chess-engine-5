@@ -1,4 +1,4 @@
-use std::{io, ops::Range, sync::Mutex};
+use std::{io, num::NonZeroU16, ops::Range, sync::Mutex};
 
 use chess_network::inference::Prediction;
 
@@ -7,6 +7,7 @@ use crate::{mcts::Leaf, model_evaluator::Input};
 
 struct Shard<'a> {
     config: &'a Config,
+    visits_per_move: NonZeroU16,
     remaining: Mutex<Range<usize>>,
 }
 
@@ -52,7 +53,9 @@ impl Group {
                 return None;
             }
             for (i, game) in self.active.iter_mut().enumerate() {
-                let outcome = game.collect(shard.config, |leaf| self.leaves.push((i, leaf)));
+                let outcome = game.collect(shard.config, shard.visits_per_move, |leaf| {
+                    self.leaves.push((i, leaf))
+                });
                 if let Some(value) = outcome {
                     self.finished.push((i, value));
                 }
@@ -66,12 +69,14 @@ impl Group {
 
 pub(super) fn play_games(
     config: &Config,
+    visits_per_move: NonZeroU16,
     ids: Range<usize>,
     mut evaluate: impl FnMut(Vec<Input>) -> io::Result<Vec<Prediction>>,
 ) -> io::Result<Vec<(usize, PlayedGame)>> {
     let slots = config.batch.get().min(ids.len());
     let shard = Shard {
         config,
+        visits_per_move,
         remaining: Mutex::new(ids),
     };
     let groups = crate::inference_queue::run(
