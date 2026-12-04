@@ -33,6 +33,7 @@ pub struct Config {
     #[range(min = 0.0)]
     temperature: f64,
     cooling: Cooling,
+    book: String,
 }
 
 #[chess_config::toml_config]
@@ -53,6 +54,16 @@ enum Cooling {
     },
 }
 
+fn book_start(fen: &str) -> Result<(Game, u16)> {
+    let game = Game::from_fen(fen).map_err(|e| format!("opening {fen}: {e}"))?;
+    if game.outcome().is_some() {
+        return Err(format!("terminal opening: {fen}").into());
+    }
+    let fullmove: u64 = fen.split_whitespace().nth(5).unwrap_or("1").parse()?;
+    let ply = u16::try_from(2 * (fullmove - 1) + u64::from(game.turn() == Color::Black))?;
+    Ok((game, ply))
+}
+
 struct PlayedGame {
     positions: Vec<Position>,
     white_value: i8,
@@ -61,18 +72,21 @@ struct PlayedGame {
 struct ActiveGame {
     id: usize,
     game: Game,
+    start_ply: u16,
     search: Search,
     rng: ChaCha8Rng,
     positions: Vec<Position>,
 }
 
 impl ActiveGame {
-    fn new(seed: u64, id: usize) -> Self {
+    fn new(seed: u64, id: usize, starts: &[(Game, u16)]) -> Self {
+        let (game, start_ply) = starts[id].clone();
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
         rng.set_stream(id as u64);
         Self {
             id,
-            game: Game::default(),
+            game,
+            start_ply,
             search: Search::new(),
             rng,
             positions: Vec::new(),
@@ -103,7 +117,8 @@ impl ActiveGame {
     }
 
     fn play(&mut self, config: &Config) -> Option<Outcome> {
-        let ply = u16::try_from(self.positions.len()).expect("game ply fits in u16");
+        let ply = u16::try_from(usize::from(self.start_ply) + self.positions.len())
+            .expect("game ply fits in u16");
         let temperature = match config.cooling {
             Cooling::After {
                 ply: start,
@@ -157,6 +172,10 @@ pub fn generate(config: &Config, model: &ModelEvaluator) -> Result<Vec<PathBuf>>
     if total == 0 {
         return Err("at least one datagen source is required".into());
     }
+    let starts = chess_opening_book::load(&config.book, total, config.seed)?
+        .iter()
+        .map(|fen| book_start(fen))
+        .collect::<Result<Vec<_>>>()?;
     let version = config.output_dir.join(format!("v{FORMAT_VERSION}"));
     fs::create_dir_all(&version)?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
@@ -176,7 +195,7 @@ pub fn generate(config: &Config, model: &ModelEvaluator) -> Result<Vec<PathBuf>>
             source.total_games,
             dir.display()
         );
-        generate_source(config, model, visits, first_game..end, &dir)?;
+        generate_source(config, model, visits, first_game..end, &dir, &starts)?;
         directories.push(dir);
         first_game = end;
     }
@@ -189,6 +208,7 @@ fn generate_source(
     visits: NonZeroU16,
     ids: Range<usize>,
     dir: &Path,
+    starts: &[(Game, u16)],
 ) -> Result<()> {
     let total_games = ids.len();
     let games_per_shard = config.games_per_shard.get();
@@ -202,7 +222,7 @@ fn generate_source(
     for start in ids.clone().step_by(games_per_shard) {
         let end = start.saturating_add(games_per_shard).min(ids.end);
         let started = Instant::now();
-        let games = play_games(config, visits, start..end, |batch| {
+        let games = play_games(config, visits, start..end, starts, |batch| {
             evaluated_leaves += batch.len() as u64;
             model.evaluate(batch)
         })?;
@@ -247,7 +267,7 @@ fn generate_source(
         "white_wins": white_wins,
         "black_wins": black_wins,
         "draws": draws,
-        "start_position": "standard",
+        "book": config.book,
         "visits_per_move": visits,
         "search": config.search,
         "checkpoint": config.model,
@@ -273,10 +293,44 @@ mod tests {
     #[test]
     fn queued_workers_finish_when_inference_fails() -> Result<()> {
         let config = Config::from_repo_file("datagen.toml")?;
-        let result = play_games(&config, config.sources[0].visits_per_move, 0..16, |_| {
-            Err(std::io::Error::other("failed inference"))
-        });
+        let result = play_games(
+            &config,
+            config.sources[0].visits_per_move,
+            0..16,
+            &vec![(Game::default(), 0); 16],
+            |_| Err(std::io::Error::other("failed inference")),
+        );
         assert_eq!(result.err().unwrap().to_string(), "failed inference");
+        Ok(())
+    }
+
+    #[test]
+    fn book_games_keep_black_to_move_and_ply_after_refilling() -> Result<()> {
+        let mut config = Config::from_repo_file("datagen.toml")?;
+        config.batch = NonZeroUsize::new(1).unwrap();
+        let starts = vec![book_start("r3k2r/8/8/8/3pP3/8/8/R3K2R b KQkq e3 0 15")?; 3];
+        let played = play_games(
+            &config,
+            NonZeroU16::new(2).unwrap(),
+            1..3,
+            &starts,
+            |pending| {
+                Ok(pending
+                    .into_iter()
+                    .map(|(_, moves)| chess_network::inference::Prediction {
+                        value: 0.,
+                        draw: 0.5,
+                        priors: vec![1. / moves.len() as f32; moves.len()],
+                    })
+                    .collect())
+            },
+        )?;
+        assert_eq!(played.len(), 2);
+        for (_, game) in played {
+            assert_eq!(game.positions[0].ply, 29);
+            assert_eq!(game.positions[0].snapshot.ep_square, 20);
+            assert_eq!(game.positions[1].ply, 30);
+        }
         Ok(())
     }
 
@@ -285,8 +339,9 @@ mod tests {
         let mut config = Config::from_repo_file("datagen.toml")?;
         let visits = NonZeroU16::new(4).unwrap();
         config.search_threads = NonZeroUsize::new(2).unwrap();
+        let starts = vec![(Game::default(), 0); 12];
         let run = |config: &Config| {
-            play_games(config, visits, 5..12, |pending| {
+            play_games(config, visits, 5..12, &starts, |pending| {
                 assert!(pending.len() <= config.batch.get() * config.leaves_per_game.get());
                 Ok(pending
                     .iter()

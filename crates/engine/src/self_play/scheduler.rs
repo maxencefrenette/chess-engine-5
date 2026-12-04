@@ -3,10 +3,11 @@ use std::{io, num::NonZeroU16, ops::Range, sync::Mutex};
 use chess_network::inference::Prediction;
 
 use super::{ActiveGame, Config, PlayedGame};
-use crate::{mcts::Leaf, model_evaluator::Input};
+use crate::{chess::Game, mcts::Leaf, model_evaluator::Input};
 
 struct Shard<'a> {
     config: &'a Config,
+    starts: &'a [(Game, u16)],
     visits_per_move: NonZeroU16,
     remaining: Mutex<Range<usize>>,
 }
@@ -37,7 +38,7 @@ impl Group {
                 let game = match next {
                     Some(id) => std::mem::replace(
                         &mut self.active[i],
-                        ActiveGame::new(shard.config.seed, id),
+                        ActiveGame::new(shard.config.seed, id, shard.starts),
                     ),
                     None => self.active.swap_remove(i),
                 };
@@ -71,6 +72,7 @@ pub(super) fn play_games(
     config: &Config,
     visits_per_move: NonZeroU16,
     ids: Range<usize>,
+    starts: &[(Game, u16)],
     mut evaluate: impl FnMut(Vec<Input>) -> io::Result<Vec<Prediction>>,
 ) -> io::Result<Vec<(usize, PlayedGame)>> {
     let slots = config.batch.get().min(ids.len());
@@ -78,6 +80,7 @@ pub(super) fn play_games(
         config,
         visits_per_move,
         remaining: Mutex::new(ids),
+        starts,
     };
     let groups = crate::inference_queue::run(
         slots,
@@ -89,7 +92,7 @@ pub(super) fn play_games(
                 .unwrap()
                 .by_ref()
                 .take(n)
-                .map(|id| ActiveGame::new(config.seed, id))
+                .map(|id| ActiveGame::new(config.seed, id, starts))
                 .collect(),
             ..Group::default()
         },

@@ -1,5 +1,8 @@
 mod attacks;
+mod channel_gate;
 pub use attacks::AttackMaps;
+use channel_gate::ChannelGate;
+pub use channel_gate::GateConfig;
 pub mod checkpoint;
 pub mod inference;
 pub mod perspective;
@@ -25,6 +28,7 @@ pub struct ModelConfig {
     pub width: usize,
     pub heads: usize,
     pub layers: usize,
+    pub gate: GateConfig,
     pub ffn_width: usize,
     pub policy_width: usize,
     pub smolgen: SmolgenConfig,
@@ -228,6 +232,7 @@ pub struct Net {
     input: Linear,
     square: Tensor,
     layers: Vec<Block>,
+    gate: Option<ChannelGate>,
     smolgen_projection: Option<Linear>,
     policy_query: Linear,
     policy_key: Linear,
@@ -252,6 +257,12 @@ impl Net {
             layers: (0..config.layers)
                 .map(|i| Block::new(vb.pp("blocks").pp(i), config))
                 .collect::<Result<_>>()?,
+            gate: match config.gate {
+                GateConfig::Disabled {} => None,
+                GateConfig::Enabled { width } => {
+                    Some(ChannelGate::new(vb.pp("gate"), config.width, width.get())?)
+                }
+            },
             smolgen_projection: match config.smolgen {
                 SmolgenConfig::Enabled { head_width, .. } => Some(linear_no_bias(
                     head_width,
@@ -297,6 +308,9 @@ impl Net {
         let mut x = self.input.forward(&position)?.broadcast_add(&self.square)?;
         for layer in &self.layers {
             x = layer.forward(&x, self.smolgen_projection.as_ref(), self.config)?;
+        }
+        if let Some(gate) = &self.gate {
+            x = gate.forward(&x)?;
         }
         Ok(x)
     }
