@@ -85,7 +85,9 @@ Changes how predictions and targets produce parameter updates, including optimiz
 * Training at a lower precision data type without changing the inference precision
 
 Intermediate evidence: Held-out loss is a useful metric to determine if a candidate deserves a full SPRT test.
-Required evidence: `mise run eval-model -- gainer "$candidate_dir" --matched-speed`
+Required evidence:
+* Train a budget-matched candidate, reinvesting any training time saved.
+* `mise run eval-model -- gainer "$candidate_dir" --matched-speed`
 
 ### Training objective
 
