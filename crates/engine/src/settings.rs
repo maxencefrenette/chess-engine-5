@@ -54,5 +54,8 @@ pub enum RootMove {
         blend: f32,
         #[range(min_exclusive = 0.0, max = 1.0)]
         min_visit_fraction: f32,
+        /// Root-only penalty in units of the visit-scaled WDL standard deviation.
+        #[range(min = 0.0)]
+        uncertainty: f32,
     },
 }

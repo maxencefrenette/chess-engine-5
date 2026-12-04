@@ -136,6 +136,7 @@ impl Tree {
         depth: usize,
         blend: f32,
         min_visit_fraction: f32,
+        uncertainty: f32,
     ) -> Option<(usize, f32)> {
         let leader_visits = self.nodes[children.clone()]
             .iter()
@@ -152,9 +153,15 @@ impl Tree {
                     && blend > 0.
                     && let NodeState::Branch(replies) = &node.state
                     && let Some((_, reply)) =
-                        self.negamax(replies.clone(), depth - 1, blend, min_visit_fraction)
+                        self.negamax(replies.clone(), depth - 1, blend, min_visit_fraction, 0.0)
                 {
                     value += blend * (-reply - value);
+                }
+                if uncertainty > 0.0 {
+                    let visits = node.visits as f32;
+                    let mean = node.value_sum / visits;
+                    let variance = (1.0 - node.draw_sum / visits - mean * mean).max(0.0);
+                    value -= uncertainty * (variance / visits).sqrt();
                 }
                 (i, value)
             })
@@ -346,9 +353,16 @@ impl Search {
                 depth,
                 blend,
                 min_visit_fraction,
+                uncertainty,
             } => self
                 .tree
-                .negamax(self.root_children(), depth.get(), blend, min_visit_fraction)
+                .negamax(
+                    self.root_children(),
+                    depth.get(),
+                    blend,
+                    min_visit_fraction,
+                    uncertainty,
+                )
                 .map_or_else(most_visited, |(index, _)| index),
         };
         self.tree.moves[index - 1]
@@ -501,6 +515,7 @@ mod tests {
                     depth: NonZeroUsize::MIN,
                     blend: 0.7,
                     min_visit_fraction,
+                    uncertainty: 0.0,
                 }),
                 search.tree.moves[expected]
             );
@@ -540,10 +555,34 @@ mod tests {
                     depth: NonZeroUsize::new(depth).unwrap(),
                     blend,
                     min_visit_fraction,
+                    uncertainty: 0.0,
                 }),
                 search.tree.moves[expected]
             );
         }
+    }
+
+    #[test]
+    fn root_uncertainty_uses_draws_and_visit_counts() {
+        let mut tree = Tree {
+            nodes: vec![
+                Node {
+                    visits: 100,
+                    value_sum: -20.0,
+                    ..Node::default()
+                },
+                Node {
+                    visits: 25,
+                    value_sum: -6.25,
+                    ..Node::default()
+                },
+            ],
+            ..Tree::default()
+        };
+        assert_eq!(tree.negamax(0..2, 1, 0.0, 0.25, 0.0).unwrap().0, 1);
+        assert_eq!(tree.negamax(0..2, 1, 0.0, 0.25, 1.0).unwrap().0, 0);
+        tree.nodes[1].draw_sum = 18.75;
+        assert_eq!(tree.negamax(0..2, 1, 0.0, 0.25, 1.0).unwrap().0, 1);
     }
 
     #[test]
