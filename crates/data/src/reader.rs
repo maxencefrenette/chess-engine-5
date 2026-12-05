@@ -10,7 +10,9 @@ use arrow_array::{
 };
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
-use crate::{Board, Position, Result, Row, schema};
+use chess_encoding::Board;
+
+use crate::{Position, Result, Row, schema};
 
 /// Accept a single shard or list the Parquet files in a directory in path order.
 pub fn discover_shards(path: &Path) -> io::Result<Vec<PathBuf>> {
@@ -77,21 +79,20 @@ pub fn read_shard(path: &Path, mut visit: impl FnMut(Row) -> Result<()>) -> Resu
             if !(-1..=1).contains(&value) {
                 return Err("invalid game result".into());
             }
-            let position = Position {
-                ply: ply.value(i),
-                snapshot: Board {
-                    board: board.value(i).try_into()?,
-                    castling: castling.value(i),
-                    ep_square: ep.value(i),
-                    halfmove_clock: clock.value(i),
-                    repetitions: repetitions.value(i),
-                },
-                policy: decode_policy(moves.value(i), visits.value(i))?,
-                played_move: played_move.value(i),
-                root_q: root_q.value(i),
-                root_d: root_d.value(i),
-            };
-            position.validate()?;
+            let position = Position::new(
+                ply.value(i),
+                Board::from_packed(
+                    board.value(i).try_into()?,
+                    castling.value(i),
+                    ep.value(i),
+                    clock.value(i),
+                    repetitions.value(i),
+                )?,
+                decode_policy(moves.value(i), visits.value(i))?,
+                played_move.value(i),
+                root_q.value(i),
+                root_d.value(i),
+            )?;
             visit(Row {
                 game_id: ids.value(i),
                 value,

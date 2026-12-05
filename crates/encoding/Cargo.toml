@@ -2,3 +2,6 @@
 name = "chess-encoding"
 version = "0.1.0"
 edition.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

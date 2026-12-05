@@ -40,7 +40,7 @@ fn shift(pieces: u64, file: i8, rank: i8) -> u64 {
 
 pub(crate) fn features(board: &Board, black: bool) -> [u64; 14] {
     let mut pieces = [0u64; 16];
-    for (byte, &pair) in board.board.iter().enumerate() {
+    for (byte, &pair) in board.packed().iter().enumerate() {
         pieces[usize::from(pair & 15)] |= 1u64 << (2 * byte);
         pieces[usize::from(pair >> 4)] |= 2u64 << (2 * byte);
     }
@@ -117,15 +117,9 @@ mod tests {
     }
 
     fn board(pieces: &[(usize, u8)]) -> Board {
-        let mut board = Board {
-            board: [0; 32],
-            castling: 0,
-            ep_square: 64,
-            halfmove_clock: 0,
-            repetitions: 1,
-        };
+        let mut board = Board::empty(0, 64, 0, 1).unwrap();
         for &(square, piece) in pieces {
-            board.board[square / 2] |= piece << (4 * (square % 2));
+            board.set_piece(square, piece);
         }
         board
     }

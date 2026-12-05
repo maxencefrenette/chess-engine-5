@@ -3,13 +3,14 @@ use chess_encoding::Board;
 
 fn board(i: usize) -> (Board, bool) {
     (
-        Board {
-            board: std::array::from_fn(|s| (((s + i) % 13) | (((s * 3 + i) % 13) << 4)) as u8),
-            castling: (i % 16) as u8,
-            ep_square: (i % 65) as u8,
-            halfmove_clock: (i % 256) as u8,
-            repetitions: (i % 4) as u8,
-        },
+        Board::from_packed(
+            std::array::from_fn(|s| (((s + i) % 13) | (((s * 3 + i) % 13) << 4)) as u8),
+            (i % 16) as u8,
+            (i % 65) as u8,
+            (i % 256) as u8,
+            (i % 4 + 1) as u8,
+        )
+        .unwrap(),
         i % 2 == 1,
     )
 }
@@ -65,13 +66,13 @@ fn cuda_replays_match_eager_with_changing_inputs() -> Result<(), Box<dyn std::er
             let (mut b, mut black) = board(i + iteration);
             let mask = model.net.config.perspective.move_mask(black);
             if mask != 0 {
-                b = crate::perspective::flip_board(&b);
+                b = b.flipped();
                 black = false;
                 for mv in row {
                     *mv ^= mask;
                 }
             }
-            crate::encode_position(&mut features, &b, black, model.net.config.attack_maps).unwrap();
+            crate::encode_position(&mut features, &b, black, model.net.config.attack_maps);
         }
         let unpadded = PolicyInputs::from_tensor(
             candle_core::Tensor::from_vec(
@@ -94,21 +95,6 @@ fn cuda_replays_match_eager_with_changing_inputs() -> Result<(), Box<dyn std::er
             assert_eq!(actual.priors, expected.priors);
         }
     }
-    let invalid = Board {
-        board: [255; 32],
-        castling: 0,
-        ep_square: 64,
-        halfmove_clock: 0,
-        repetitions: 0,
-    };
-    assert!(
-        model
-            .evaluate(
-                std::iter::once((invalid, false)),
-                std::iter::once(std::iter::once(0u16))
-            )
-            .is_err()
-    );
     assert!(
         model
             .evaluate(

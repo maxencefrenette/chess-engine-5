@@ -168,7 +168,20 @@ impl Game {
     }
 
     pub(crate) fn snapshot(&self, moves: &[Move]) -> chess_encoding::Board {
-        let mut board = [0; 32];
+        let mut castling = 0;
+        for (bit, square) in [7, 0, 63, 56].into_iter().enumerate() {
+            if self.position.castling & (1 << square) != 0 {
+                castling |= 1 << bit;
+            }
+        }
+        let mut board = chess_encoding::Board::empty(
+            castling,
+            self.position.en_passant.unwrap_or(64),
+            self.halfmoves as u8,
+            u8::try_from(1 + self.prior_occurrences(moves))
+                .expect("repetition count fits in snapshot"),
+        )
+        .expect("game has valid board metadata");
         for (square, piece) in self.position.board.iter().enumerate() {
             if let Some((color, piece)) = piece {
                 let kind = match piece {
@@ -180,22 +193,10 @@ impl Game {
                     King => 6,
                 };
                 let code = kind + if *color == Color::Black { 6 } else { 0 };
-                board[square / 2] |= code << (4 * (square % 2));
+                board.set_piece(square, code);
             }
         }
-        let mut castling = 0;
-        for (bit, square) in [7, 0, 63, 56].into_iter().enumerate() {
-            if self.position.castling & (1 << square) != 0 {
-                castling |= 1 << bit;
-            }
-        }
-        chess_encoding::Board {
-            board,
-            castling,
-            ep_square: self.position.en_passant.unwrap_or(64),
-            halfmove_clock: self.halfmoves as u8,
-            repetitions: (1 + self.prior_occurrences(moves)) as u8,
-        }
+        board
     }
 
     fn prior_occurrences(&self, moves: &[Move]) -> usize {

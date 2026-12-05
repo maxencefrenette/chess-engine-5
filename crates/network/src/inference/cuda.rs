@@ -40,20 +40,15 @@ fn compile(
         .map_err(|e| candle_core::Error::Msg(e.clone()))
 }
 
-fn pack(board: &chess_encoding::Board, black: bool, row: &mut [u8]) -> Result<()> {
-    if board.board.iter().any(|&b| (b & 15) > 12 || (b >> 4) > 12) {
-        candle_core::bail!("invalid piece code")
-    }
-
-    row[..32].copy_from_slice(&board.board);
+fn pack(board: &chess_encoding::Board, black: bool, row: &mut [u8]) {
+    row[..32].copy_from_slice(board.packed());
     row[32..].copy_from_slice(&[
         u8::from(black),
-        board.castling,
-        board.ep_square,
-        board.halfmove_clock,
-        board.repetitions,
+        board.castling(),
+        board.ep_square(),
+        board.halfmove_clock(),
+        board.repetitions(),
     ]);
-    Ok(())
 }
 
 pub(crate) fn board_tensor<'a>(
@@ -64,7 +59,7 @@ pub(crate) fn board_tensor<'a>(
     let size = boards.len();
     let mut bytes = vec![0; size * PACKED];
     for ((board, black), row) in boards.zip(bytes.chunks_exact_mut(PACKED)) {
-        pack(board, black, row)?;
+        pack(board, black, row);
     }
     Tensor::from_vec(bytes, (size, PACKED), device)?.apply_op1_no_bwd(&Encode(maps))
 }
@@ -138,7 +133,7 @@ impl Inference {
         let mut packed_moves = vec![0u8; batch * width * 2];
         for (i, ((board, black), moves)) in positions.zip(moves).enumerate() {
             let (board, black, mask) = net.config.perspective.orient(board, black);
-            pack(&board, black, &mut boards[i * PACKED..(i + 1) * PACKED])?;
+            pack(&board, black, &mut boards[i * PACKED..(i + 1) * PACKED]);
             for (j, mv) in moves.enumerate() {
                 let offset = 2 * (i * width + j);
                 packed_moves[offset..offset + 2].copy_from_slice(&(mv ^ mask).to_le_bytes());

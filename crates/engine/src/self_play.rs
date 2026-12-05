@@ -111,22 +111,25 @@ impl ActiveGame {
                 .choose_move(config.temperature, config.search.root_move, &mut self.rng);
         let policy: Vec<_> = self.search.visits().collect();
         let legal_moves: Vec<_> = policy.iter().map(|entry| entry.mv).collect();
-        self.positions.push(Position {
-            ply,
-            snapshot: self.game.snapshot(&legal_moves),
-            policy: policy
-                .into_iter()
-                .map(|entry| {
-                    (
-                        entry.mv.packed(),
-                        u16::try_from(entry.visits).expect("visits fit in u16"),
-                    )
-                })
-                .collect(),
-            played_move: played.packed(),
-            root_q: self.search.root_value(),
-            root_d: self.search.root_draw(),
-        });
+        self.positions.push(
+            Position::new(
+                ply,
+                self.game.snapshot(&legal_moves),
+                policy
+                    .into_iter()
+                    .map(|entry| {
+                        (
+                            entry.mv.packed(),
+                            u16::try_from(entry.visits).expect("visits fit in u16"),
+                        )
+                    })
+                    .collect(),
+                played.packed(),
+                self.search.root_value(),
+                self.search.root_draw(),
+            )
+            .expect("search produced an invalid training position"),
+        );
         self.game.play_legal(played);
         let outcome = self.game.outcome();
         if outcome.is_none() {
@@ -307,7 +310,7 @@ mod tests {
         assert_eq!(played.len(), 2);
         for (_, game) in played {
             assert_eq!(game.positions[0].ply, 29);
-            assert_eq!(game.positions[0].snapshot.ep_square, 20);
+            assert_eq!(game.positions[0].snapshot.ep_square(), 20);
             assert_eq!(game.positions[1].ply, 30);
         }
         Ok(())
@@ -340,7 +343,7 @@ mod tests {
                 assert_eq!(usize::from(position.ply), ply);
                 assert_eq!(
                     position
-                        .policy
+                        .policy()
                         .iter()
                         .map(|(_, visits)| u32::from(*visits))
                         .sum::<u32>(),

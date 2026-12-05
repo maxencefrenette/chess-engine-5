@@ -355,7 +355,7 @@ pub fn encode_position(
     snapshot: &Board,
     black_to_move: bool,
     attack_maps: AttackMaps,
-) -> Option<()> {
+) {
     let channels = attack_maps.channels();
     let masks = if channels == 0 {
         [0; 14]
@@ -363,19 +363,16 @@ pub fn encode_position(
         attacks::features(snapshot, black_to_move)
     };
     for square in 0..SQUARES {
-        let piece = (snapshot.board[square / 2] >> (4 * (square % 2))) & 15;
-        if piece > 12 {
-            return None;
-        }
+        let piece = snapshot.piece(square);
         let mut token = [0.; INPUTS];
         token[piece as usize] = 1.;
         token[13] = f32::from(black_to_move);
         for bit in 0..4 {
-            token[14 + bit] = f32::from((snapshot.castling >> bit) & 1);
+            token[14 + bit] = f32::from((snapshot.castling() >> bit) & 1);
         }
-        token[18] = f32::from(snapshot.ep_square as usize == square);
-        token[19] = f32::from(snapshot.halfmove_clock) / 100.;
-        token[20] = f32::from(snapshot.repetitions) - 1.;
+        token[18] = f32::from(snapshot.ep_square() as usize == square);
+        token[19] = f32::from(snapshot.halfmove_clock()) / 100.;
+        token[20] = f32::from(snapshot.repetitions()) - 1.;
         output.extend(token);
         output.extend(
             masks[..channels]
@@ -383,7 +380,6 @@ pub fn encode_position(
                 .map(|&mask| ((mask >> square) & 1) as f32),
         );
     }
-    Some(())
 }
 
 pub fn move_indices(mv: u16) -> (u32, u32, f32) {

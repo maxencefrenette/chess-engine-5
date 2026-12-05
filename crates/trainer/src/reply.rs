@@ -15,7 +15,7 @@ pub fn targets(
     // Use only selected rows, so every policy we train on incurred its generation charge.
     let lookup: HashMap<_, _> = selected
         .iter()
-        .map(|r| ((r.game_id, r.position.ply), &r.position.policy))
+        .map(|r| ((r.game_id, r.position.ply), r.position.policy()))
         .collect();
     selected
         .iter()
@@ -24,7 +24,7 @@ pub fn targets(
             // Both labels are expressed in the parent board's frame.
             let mask = perspective.move_mask(!r.position.ply.is_multiple_of(2));
             Some(Reply {
-                played: r.position.played_move ^ mask,
+                played: r.position.played_move() ^ mask,
                 moves: lookup
                     .get(&(r.game_id, next))?
                     .iter()
@@ -155,20 +155,15 @@ mod tests {
                 game_id: 0,
                 value: 0,
                 generation_ns_per_position: 1,
-                position: chess_data::Position {
+                position: chess_data::Position::new(
                     ply,
-                    snapshot: chess_encoding::Board {
-                        board: [0; 32],
-                        castling: 0,
-                        ep_square: 64,
-                        halfmove_clock: 0,
-                        repetitions: 1,
-                    },
-                    played_move: [12 | 28 << 6, 52 | 36 << 6, 6 | 21 << 6][ply as usize],
-                    policy: vec![(6 | 21 << 6, 800)],
-                    root_q: 0.,
-                    root_d: 1.,
-                },
+                    chess_encoding::Board::empty(0, 64, 0, 1).unwrap(),
+                    vec![(6 | 21 << 6, 800)],
+                    [12 | 28 << 6, 52 | 36 << 6, 6 | 21 << 6][ply as usize],
+                    0.,
+                    1.,
+                )
+                .unwrap(),
             })
             .collect();
         let replies = targets(&rows, chess_network::perspective::Perspective::SideToMove);

@@ -152,11 +152,9 @@ fn encode_row(
     let root = row.position.root_wdl();
     let mut outcome = [0.; 3];
     outcome[(row.value + 1) as usize] = 1.;
-    let mut moves = row.position.policy;
     let black_to_move = !row.position.ply.is_multiple_of(2);
-    let (board, black, mask) = model
-        .perspective
-        .orient(row.position.snapshot, black_to_move);
+    let (snapshot, mut moves) = row.position.into_board_and_policy();
+    let (board, black, mask) = model.perspective.orient(snapshot, black_to_move);
     if mask != 0 {
         for (mv, _) in &mut moves {
             *mv ^= mask;
@@ -241,20 +239,15 @@ mod tests {
     use chess_encoding::Board;
 
     fn position(ply: u16, root_q: f32, root_d: f32) -> Position {
-        Position {
+        Position::new(
             ply,
-            snapshot: Board {
-                board: [0; 32],
-                castling: 0,
-                ep_square: 64,
-                halfmove_clock: 0,
-                repetitions: 0,
-            },
-            policy: vec![(0, 1)],
-            played_move: 0,
+            Board::empty(0, 64, 0, 1).unwrap(),
+            vec![(0, 1)],
+            0,
             root_q,
             root_d,
-        }
+        )
+        .unwrap()
     }
 
     #[test]

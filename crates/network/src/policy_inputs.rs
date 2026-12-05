@@ -28,8 +28,7 @@ impl PolicyInputs {
         }
         let mut features = Vec::with_capacity(size * SQUARES * model.input_channels());
         for (board, black) in boards {
-            crate::encode_position(&mut features, board, black, model.attack_maps)
-                .ok_or_else(|| candle_core::Error::Msg("invalid piece code".into()))?;
+            crate::encode_position(&mut features, board, black, model.attack_maps);
         }
         Self::from_tensor(
             Tensor::from_vec(features, (size, SQUARES, model.input_channels()), device)?,

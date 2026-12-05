@@ -403,6 +403,9 @@ dependencies = [
 [[package]]
 name = "chess-encoding"
 version = "0.1.0"
+dependencies = [
+ "proptest",
+]
 
 [[package]]
 name = "chess-engine"
@@ -440,7 +443,6 @@ dependencies = [
  "candle-nn",
  "chess-config",
  "chess-encoding",
- "proptest",
  "serde",
  "toml",
 ]

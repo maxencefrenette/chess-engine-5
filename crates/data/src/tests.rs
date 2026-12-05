@@ -1,6 +1,7 @@
 use std::fs::File;
 
 use arrow_array::cast::AsArray;
+use chess_encoding::Board;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use proptest::prelude::*;
 
@@ -14,7 +15,7 @@ fn position() -> impl Strategy<Value = Position> {
     ];
     (
         prop::array::uniform32((0u8..=12, 0u8..=12)),
-        (0u8..16, 0u8..=64, any::<u8>(), any::<u8>()),
+        (0u8..16, 0u8..=64, any::<u8>(), 1u8..=255),
         policy,
         any::<u8>(),
         (0u8..=128, -128i16..=128),
@@ -34,20 +35,22 @@ fn position() -> impl Strategy<Value = Position> {
                     policy.reverse();
                 }
                 let root_d = f32::from(draw) / 128.;
-                Position {
-                    ply: 0,
-                    snapshot: Board {
-                        board: pieces.map(|(lo, hi)| lo | hi << 4),
+                Position::new(
+                    0,
+                    Board::from_packed(
+                        pieces.map(|(lo, hi)| lo | hi << 4),
                         castling,
                         ep_square,
                         halfmove_clock,
                         repetitions,
-                    },
-                    played_move,
+                    )
+                    .unwrap(),
                     policy,
-                    root_q: f32::from(score) / 128. * (1. - root_d),
+                    played_move,
+                    f32::from(score) / 128. * (1. - root_d),
                     root_d,
-                }
+                )
+                .unwrap()
             },
         )
 }
@@ -85,8 +88,8 @@ proptest! {
                 prop_assert_eq!(row.value, if position.ply % 2 == 0 { white_result } else { -white_result });
                 prop_assert_eq!(row.generation_ns_per_position, charge);
                 prop_assert_eq!(&row.position, position);
-                let move_bytes: Vec<_> = position.policy.iter().flat_map(|(mv, _)| mv.to_le_bytes()).collect();
-                let visit_bytes: Vec<_> = position.policy.iter().flat_map(|(_, n)| n.to_le_bytes()).collect();
+                let move_bytes: Vec<_> = position.policy().iter().flat_map(|(mv, _)| mv.to_le_bytes()).collect();
+                let visit_bytes: Vec<_> = position.policy().iter().flat_map(|(_, n)| n.to_le_bytes()).collect();
                 prop_assert_eq!(moves.value(i), move_bytes);
                 prop_assert_eq!(visits.value(i), visit_bytes);
             }
