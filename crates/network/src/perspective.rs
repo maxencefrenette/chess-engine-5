@@ -64,6 +64,21 @@ pub(crate) fn flip_board(board: &Board) -> Board {
 mod tests {
     use super::*;
 
+    use proptest::prelude::*;
+
+    proptest! {
+        #[test]
+        fn flipping_twice_restores_every_field(
+            pieces in prop::array::uniform32((0u8..=12, 0u8..=12)),
+            castling in 0u8..16, ep_square in 0u8..=64,
+            halfmove_clock in any::<u8>(), repetitions in any::<u8>(),
+        ) {
+            let board = Board { board: pieces.map(|(lo, hi)| lo | hi << 4), castling,
+                ep_square, halfmove_clock, repetitions };
+            prop_assert_eq!(flip_board(&flip_board(&board)), board);
+        }
+    }
+
     #[test]
     fn black_castling_en_passant_and_promotions_have_white_coordinates() {
         let mut board = Board {
@@ -80,7 +95,6 @@ mod tests {
         assert_eq!(white.board[24], 1);
         assert_eq!(white.castling, 9);
         assert_eq!(white.ep_square, 42);
-        assert_eq!(flip_board(&white), board);
         let mask = Perspective::SideToMove.move_mask(true);
         for (black, white) in [
             (60 | 62 << 6, 4 | 6 << 6),

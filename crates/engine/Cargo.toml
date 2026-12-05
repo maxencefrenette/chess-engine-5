@@ -19,3 +19,6 @@ chess-config = { path = "../config" }
 
 [features]
 cuda = ["chess-network/cuda"]
+
+[dev-dependencies]
+proptest.workspace = true

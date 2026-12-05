@@ -118,8 +118,21 @@ fn fixed_nelo_accounts_for_pair_variance() {
     let concentrated = fixed_estimate([0, 40, 0, 60, 0]).unwrap();
     assert!((spread.nelo - 24.69117190694986).abs() < 1e-9);
     assert!((concentrated.nelo - 50.1480072068823).abs() < 1e-9);
-    let reversed = fixed_estimate([55, 0, 0, 0, 45]).unwrap();
-    assert!((spread.nelo + reversed.nelo).abs() < 1e-9);
-    assert!((spread.interval[0] + reversed.interval[1]).abs() < 1e-9);
-    assert!((spread.interval[1] + reversed.interval[0]).abs() < 1e-9);
+}
+
+proptest::proptest! {
+    #[test]
+    fn reversing_pair_scores_negates_the_fixed_estimate(counts in proptest::array::uniform5(0u64..1000)) {
+        let mut swapped = counts;
+        swapped.reverse();
+        if counts.iter().filter(|&&n| n > 0).count() < 2 {
+            proptest::prop_assert!(fixed_estimate(counts).is_none());
+        } else {
+            let estimate = fixed_estimate(counts).unwrap();
+            let reversed = fixed_estimate(swapped).unwrap();
+            proptest::prop_assert!((estimate.nelo + reversed.nelo).abs() < 1e-9);
+            proptest::prop_assert!((estimate.interval[0] + reversed.interval[1]).abs() < 1e-9);
+            proptest::prop_assert!((estimate.interval[1] + reversed.interval[0]).abs() < 1e-9);
+        }
+    }
 }

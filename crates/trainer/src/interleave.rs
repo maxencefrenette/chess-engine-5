@@ -87,25 +87,47 @@ pub(crate) fn examples<'a, T>(sources: &[Source<'a, T>], seed: u64) -> impl Iter
 mod tests {
     use super::*;
 
-    #[test]
-    fn each_epoch_mixes_both_sources_and_visits_every_row_once() {
-        let rows: Vec<_> = (0..104).collect();
-        let sources = [
-            Source::new(&rows[..67], 3., 16).unwrap(),
-            Source::new(&rows[67..], 3., 16).unwrap(),
-        ];
-        let mut order = examples(&sources, 42);
-        for _ in 0..3 {
-            let mut epoch: Vec<_> = order.by_ref().take(104).copied().collect();
-            assert!(
-                epoch
-                    .chunks_exact(16)
-                    .all(|batch| batch.iter().any(|&i| i < 67) && batch.iter().any(|&i| i >= 67))
-            );
-            epoch.sort_unstable();
-            assert_eq!(epoch, rows);
+    use proptest::prelude::*;
+
+    proptest! {
+        #[test]
+        fn interleaving_preserves_exposure_and_round_quotas(
+            left in 1usize..48, right in 1usize..48, batch in 1usize..17,
+            quarter_epochs in 1usize..=12, seed in any::<u64>(),
+        ) {
+            let rows: Vec<_> = (0..left + right).collect();
+            let steps = right.div_ceil(batch) * quarter_epochs / 4;
+            let second = Source::new(&rows[left..], quarter_epochs as f64 / 4., batch);
+            if steps == 0 {
+                prop_assert!(second.is_err());
+                return Ok(());
+            }
+            let second = second.unwrap();
+            let expected_sizes = rows[left..].chunks(batch).map(<[_]>::len).cycle().take(steps);
+            let total: usize = expected_sizes.clone().sum();
+            prop_assert!(second.batch_sizes().eq(expected_sizes));
+            let sources = [Source::new(&rows[..left], 3., batch).unwrap(), second];
+            let mut order = examples(&sources, seed);
+            let mut visits = vec![0usize; right];
+            for round in 0..3 {
+                let quota = (round + 1) * total / 3 - round * total / 3;
+                let mut left_rows = Vec::new();
+                let mut right_count = 0;
+                for &row in order.by_ref().take(left + quota) {
+                    if row < left {
+                        left_rows.push(row);
+                    } else {
+                        visits[row - left] += 1;
+                        right_count += 1;
+                    }
+                }
+                left_rows.sort_unstable();
+                prop_assert_eq!(&left_rows[..], &rows[..left]);
+                prop_assert_eq!(right_count, quota);
+            }
+            prop_assert_eq!(order.next(), None);
+            prop_assert!(visits.iter().all(|&n| (total / right..=total.div_ceil(right)).contains(&n)));
         }
-        assert_eq!(order.next(), None);
     }
 
     #[test]

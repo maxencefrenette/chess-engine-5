@@ -85,41 +85,4 @@ fn schema() -> SchemaRef {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn game_round_trip_preserves_positions_and_side_to_move_values() -> Result<()> {
-        let dir = tempfile::tempdir()?;
-        let positions = [0, 3, 6].map(|ply| Position {
-            ply,
-            snapshot: Board {
-                board: [ply as u8; 32],
-                castling: 15 - ply as u8,
-                ep_square: 64 - ply as u8,
-                halfmove_clock: ply as u8,
-                repetitions: 1,
-            },
-            policy: vec![(0x10ff, 15), (0x0402, 1), (0x0003, 0)],
-            played_move: 0x10ff,
-            root_q: -0.375,
-            root_d: 0.5,
-        });
-
-        write_shard(dir.path(), 0, [(123, positions.as_slice(), 1)], 1234)?;
-
-        let mut rows = Vec::new();
-        read_shard(&dir.path().join("part-00000.parquet"), |row| {
-            rows.push(row);
-            Ok(())
-        })?;
-        assert_eq!(rows.len(), positions.len());
-        for (row, position) in rows.into_iter().zip(positions) {
-            assert_eq!(row.game_id, 123);
-            assert_eq!(row.value, if position.ply % 2 == 0 { 1 } else { -1 });
-            assert_eq!(row.position, position);
-            assert_eq!(row.generation_ns_per_position, 1234);
-        }
-        Ok(())
-    }
-}
+mod tests;
