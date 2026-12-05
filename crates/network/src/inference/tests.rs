@@ -71,12 +71,15 @@ fn cuda_replays_match_eager_with_changing_inputs() -> Result<(), Box<dyn std::er
                     *mv ^= mask;
                 }
             }
-            encode_position(&mut features, &b, black, model.net.config.attack_maps).unwrap();
+            crate::encode_position(&mut features, &b, black, model.net.config.attack_maps).unwrap();
         }
-        let unpadded = PolicyInputs::new(
-            features,
+        let unpadded = PolicyInputs::from_tensor(
+            candle_core::Tensor::from_vec(
+                features,
+                (size, crate::SQUARES, model.net.config.input_channels()),
+                &model.device,
+            )?,
             network_moves.iter().map(|r| r.iter().copied()),
-            &model.device,
         )?;
         let (p, v) = unpadded.logits(&model.net)?;
         let unpadded = predictions(

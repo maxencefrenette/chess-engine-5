@@ -176,7 +176,7 @@ pub fn run(config: Config, device: &Device) -> Result<()> {
         batch_rows.clear();
         batch_rows.extend(examples.by_ref().take(size));
         assert_eq!(batch_rows.len(), size);
-        let batch = Batch::new(batch_rows.iter().copied(), device)?;
+        let batch = Batch::new(batch_rows.iter().copied(), device, model)?;
         let (policy, wdl, encoded) = batch.inputs.logits_with_features(&net)?;
         let [policy, value] = losses((policy, wdl), &batch)?;
         let mut objective = (&policy + (&value * value_loss_weight)?)?;
@@ -242,7 +242,7 @@ pub fn run(config: Config, device: &Device) -> Result<()> {
     let mut totals = [0.; 3];
     let mut value_baseline = 0.;
     for chunk in held_out.test.chunks(batch_size) {
-        let batch = Batch::new(chunk.iter(), device)?;
+        let batch = Batch::new(chunk.iter(), device, model)?;
         let losses = losses(batch.inputs.logits(&net)?, &batch)?;
         for (total, loss) in totals.iter_mut().zip(losses) {
             *total += f64::from(loss.to_scalar::<f32>()?) * chunk.len() as f64;

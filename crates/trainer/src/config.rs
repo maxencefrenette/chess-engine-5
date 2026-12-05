@@ -16,8 +16,6 @@ pub struct Config {
     pub(crate) value_sample_rate: f64,
     #[range(min = 0.0, max = 1.0)]
     pub(crate) root_wdl_fraction: f64,
-    #[range(min = 0.0, max_exclusive = 1.0)]
-    pub(crate) root_wdl_decay: f64,
     #[range(min_exclusive = 0.0)]
     pub(crate) value_loss_weight: f64,
     pub(crate) sources: Vec<TrainingSource>,

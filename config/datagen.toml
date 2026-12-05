@@ -1,4 +1,4 @@
-model = "/data/chess/chess-engine-5/models/2026.12.03-night/book-position-replay/epochs-24"
+model = "/data/chess/chess-engine-5/models/2026.12.04-day/remove-opening-cooling/candidate"
 output_dir = "/data/chess/chess-engine-5/training-data"
 device = "cuda"
 games_per_shard = 500
@@ -6,9 +6,8 @@ batch = 256
 leaves_per_game = 4
 search_threads = 2
 seed = 42
-temperature = 1.0
+temperature = 0.5
 book = "UHO_Lichess_4560_v1.epd"
-cooling = { mode = "after", ply = 25, temperature = 0.5 }
 
 [[sources]]
 visits_per_move = 400

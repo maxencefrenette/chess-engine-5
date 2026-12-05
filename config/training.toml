@@ -5,19 +5,17 @@ reply_weight = 0.15
 seed = 20261203
 value_sample_rate = 1.0
 root_wdl_fraction = 0.5
-# Weight on the next selected position's smoothed search value is decay^ply_gap.
-root_wdl_decay = 0.6
 value_loss_weight = 0.6
 
 # Sources are interleaved during training. The last supplies the held-out games.
 [[sources]]
-dataset = "/data/chess/chess-engine-5/models/2026.12.03-night/book-self-play/data/v4/1796358786536680187-4177964/source-0-400-visits"
-num_positions = 528100
+dataset = "/data/chess/chess-engine-5/models/2026.12.04-day/remove-opening-cooling/data/v4/1796422712516449703-363670/source-0-400-visits"
+num_positions = 538900
 epochs = 24.0
 
 [[sources]]
-dataset = "/data/chess/chess-engine-5/models/2026.12.03-night/book-self-play/data/v4/1796358786536680187-4177964/source-1-800-visits"
-num_positions = 528100
+dataset = "/data/chess/chess-engine-5/models/2026.12.04-day/remove-opening-cooling/data/v4/1796422712516449703-363670/source-1-800-visits"
+num_positions = 538900
 epochs = 24.0
 
 [optimizer]

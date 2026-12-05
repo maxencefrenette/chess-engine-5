@@ -10,16 +10,39 @@ pub struct PolicyInputs {
 }
 
 impl PolicyInputs {
-    pub fn new(
-        positions: Vec<f32>,
+    pub fn from_boards<'a>(
+        boards: impl ExactSizeIterator<Item = (&'a chess_data::Board, bool)>,
         moves: impl ExactSizeIterator<Item = impl ExactSizeIterator<Item = u16>> + Clone,
+        model: crate::ModelConfig,
         device: &Device,
     ) -> Result<Self> {
+        let size = boards.len();
+        if size == 0 || size != moves.len() {
+            candle_core::bail!("expected a nonempty board batch with one move list per board");
+        }
+        #[cfg(feature = "cuda")]
+        if device.is_cuda() {
+            let positions =
+                crate::inference::cuda::board_tensor(boards, model.attack_maps, device)?;
+            return Self::from_tensor(positions, moves);
+        }
+        let mut features = Vec::with_capacity(size * SQUARES * model.input_channels());
+        for (board, black) in boards {
+            crate::encode_position(&mut features, board, black, model.attack_maps)
+                .ok_or_else(|| candle_core::Error::Msg("invalid piece code".into()))?;
+        }
+        Self::from_tensor(
+            Tensor::from_vec(features, (size, SQUARES, model.input_channels()), device)?,
+            moves,
+        )
+    }
+
+    pub(crate) fn from_tensor(
+        positions: Tensor,
+        moves: impl ExactSizeIterator<Item = impl ExactSizeIterator<Item = u16>> + Clone,
+    ) -> Result<Self> {
+        let device = positions.device().clone();
         let size = moves.len();
-        let channels = positions
-            .len()
-            .checked_div(size * SQUARES)
-            .ok_or_else(|| candle_core::Error::Msg("empty policy batch".into()))?;
         let width = moves.clone().map(|row| row.len()).max().unwrap_or(0);
         let mut indices = vec![0; size * width];
         let mut promotions = indices.clone();
@@ -32,10 +55,10 @@ impl PolicyInputs {
         }
         let shape = (size, width);
         Ok(Self {
-            positions: Tensor::from_vec(positions, (size, SQUARES, channels), device)?,
-            moves: Tensor::from_vec(indices, shape, device)?,
-            promotions: Tensor::from_vec(promotions, shape, device)?,
-            promotes: Tensor::from_vec(promotes, shape, device)?,
+            positions,
+            moves: Tensor::from_vec(indices, shape, &device)?,
+            promotions: Tensor::from_vec(promotions, shape, &device)?,
+            promotes: Tensor::from_vec(promotes, shape, &device)?,
         })
     }
 

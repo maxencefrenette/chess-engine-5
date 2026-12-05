@@ -40,6 +40,35 @@ fn compile(
         .map_err(|e| candle_core::Error::Msg(e.clone()))
 }
 
+fn pack(board: &chess_data::Board, black: bool, row: &mut [u8]) -> Result<()> {
+    if board.board.iter().any(|&b| (b & 15) > 12 || (b >> 4) > 12) {
+        candle_core::bail!("invalid piece code")
+    }
+
+    row[..32].copy_from_slice(&board.board);
+    row[32..].copy_from_slice(&[
+        u8::from(black),
+        board.castling,
+        board.ep_square,
+        board.halfmove_clock,
+        board.repetitions,
+    ]);
+    Ok(())
+}
+
+pub(crate) fn board_tensor<'a>(
+    boards: impl ExactSizeIterator<Item = (&'a chess_data::Board, bool)>,
+    maps: crate::AttackMaps,
+    device: &Device,
+) -> Result<Tensor> {
+    let size = boards.len();
+    let mut bytes = vec![0; size * PACKED];
+    for ((board, black), row) in boards.zip(bytes.chunks_exact_mut(PACKED)) {
+        pack(board, black, row)?;
+    }
+    Tensor::from_vec(bytes, (size, PACKED), device)?.apply_op1_no_bwd(&Encode(maps))
+}
+
 type Logits = (Vec<Vec<f32>>, Vec<Vec<f32>>);
 
 // Retain only a few shapes: game completion changes the active batch size.
@@ -109,18 +138,7 @@ impl Inference {
         let mut packed_moves = vec![0u8; batch * width * 2];
         for (i, ((board, black), moves)) in positions.zip(moves).enumerate() {
             let (board, black, mask) = net.config.perspective.orient(board, black);
-            if board.board.iter().any(|&b| (b & 15) > 12 || (b >> 4) > 12) {
-                candle_core::bail!("invalid piece code")
-            }
-            let row = &mut boards[i * PACKED..(i + 1) * PACKED];
-            row[..32].copy_from_slice(&board.board);
-            row[32..].copy_from_slice(&[
-                u8::from(black),
-                board.castling,
-                board.ep_square,
-                board.halfmove_clock,
-                board.repetitions,
-            ]);
+            pack(&board, black, &mut boards[i * PACKED..(i + 1) * PACKED])?;
             for (j, mv) in moves.enumerate() {
                 let offset = 2 * (i * width + j);
                 packed_moves[offset..offset + 2].copy_from_slice(&(mv ^ mask).to_le_bytes());

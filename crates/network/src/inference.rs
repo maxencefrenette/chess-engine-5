@@ -1,16 +1,13 @@
 use std::{io, path::Path};
 
 #[cfg(feature = "cuda")]
-mod cuda;
+pub(crate) mod cuda;
 
 use candle_core::{DType, Device};
 use chess_config::DeviceConfig;
 use chess_data::Board;
 
-use crate::{
-    Net, SQUARES, checkpoint::Checkpoint, encode_position, policy_inputs::PolicyInputs,
-    value::score_and_draw,
-};
+use crate::{Net, checkpoint::Checkpoint, policy_inputs::PolicyInputs, value::score_and_draw};
 
 pub struct Prediction {
     pub value: f32,
@@ -62,20 +59,16 @@ impl InferenceModel {
                 .map_err(io::Error::other)?;
             return predictions(moves, logits, values);
         }
-        let mut features = Vec::with_capacity(size * SQUARES * self.net.config.input_channels());
-        let mut masks = Vec::with_capacity(size);
-        for (snapshot, black) in positions {
-            let (snapshot, black, mask) = self.net.config.perspective.orient(snapshot, black);
-            masks.push(mask);
-            encode_position(&mut features, &snapshot, black, self.net.config.attack_maps)
-                .ok_or_else(|| io::Error::other("invalid piece code"))?;
-        }
-        let (policy, wdl) = PolicyInputs::new(
-            features,
+        let oriented: Vec<_> = positions
+            .map(|(board, black)| self.net.config.perspective.orient(board, black))
+            .collect();
+        let (policy, wdl) = PolicyInputs::from_boards(
+            oriented.iter().map(|(board, black, _)| (board, *black)),
             moves
                 .clone()
-                .zip(masks.iter())
-                .map(|(row, &mask)| row.map(move |mv| mv ^ mask)),
+                .zip(&oriented)
+                .map(|(row, &(_, _, mask))| row.map(move |mv| mv ^ mask)),
+            self.net.config,
             &self.device,
         )
         .and_then(|inputs| inputs.logits(&self.net))

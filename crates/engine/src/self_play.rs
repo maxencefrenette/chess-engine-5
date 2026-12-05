@@ -32,7 +32,6 @@ pub struct Config {
     seed: u64,
     #[range(min = 0.0)]
     temperature: f64,
-    cooling: Cooling,
     book: String,
 }
 
@@ -40,18 +39,6 @@ pub struct Config {
 struct Source {
     visits_per_move: NonZeroU16,
     total_games: NonZeroUsize,
-}
-
-#[chess_config::toml_config]
-#[derive(Clone, Copy, serde::Serialize)]
-#[serde(tag = "mode", rename_all = "snake_case")]
-enum Cooling {
-    Disabled {},
-    After {
-        ply: u16,
-        #[range(min = 0.0)]
-        temperature: f64,
-    },
 }
 
 fn book_start(fen: &str) -> Result<(Game, u16)> {
@@ -119,16 +106,9 @@ impl ActiveGame {
     fn play(&mut self, config: &Config) -> Option<Outcome> {
         let ply = u16::try_from(usize::from(self.start_ply) + self.positions.len())
             .expect("game ply fits in u16");
-        let temperature = match config.cooling {
-            Cooling::After {
-                ply: start,
-                temperature,
-            } if ply >= start => temperature,
-            _ => config.temperature,
-        };
-        let played = self
-            .search
-            .choose_move(temperature, config.search.root_move, &mut self.rng);
+        let played =
+            self.search
+                .choose_move(config.temperature, config.search.root_move, &mut self.rng);
         let policy: Vec<_> = self.search.visits().collect();
         let legal_moves: Vec<_> = policy.iter().map(|entry| entry.mv).collect();
         self.positions.push(Position {
@@ -277,7 +257,6 @@ fn generate_source(
         "leaves_per_game": config.leaves_per_game.get(),
         "sampling": "chacha8-stream-per-game; temperature applied to root visits",
         "temperature": config.temperature,
-        "cooling": config.cooling,
     });
     let partial = dir.join("manifest.json.partial");
     fs::write(&partial, format!("{manifest:#}\n"))?;
