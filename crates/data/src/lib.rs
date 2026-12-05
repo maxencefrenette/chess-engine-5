@@ -6,6 +6,7 @@ mod writer;
 use std::{error::Error, sync::Arc};
 
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
+use chess_encoding::{Board, unpack_move};
 
 pub use reader::{discover_shards, read_shard};
 pub use writer::write_shard;
@@ -13,15 +14,6 @@ pub use writer::write_shard;
 pub const FORMAT_VERSION: u32 = 4;
 
 pub type Result<T> = std::result::Result<T, Box<dyn Error>>;
-
-#[derive(Debug, PartialEq, Eq)]
-pub struct Board {
-    pub board: [u8; 32],
-    pub castling: u8,
-    pub ep_square: u8,
-    pub halfmove_clock: u8,
-    pub repetitions: u8,
-}
 
 #[derive(Debug, PartialEq)]
 pub struct Position {
@@ -37,7 +29,17 @@ pub struct Position {
 }
 
 impl Position {
-    fn validate_root(&self) -> Result<()> {
+    fn validate(&self) -> Result<()> {
+        let total: u64 = self
+            .policy
+            .iter()
+            .map(|&(_, visits)| u64::from(visits))
+            .sum();
+        if !(1..=u64::from(u16::MAX)).contains(&total)
+            || self.policy.iter().any(|&(mv, _)| unpack_move(mv).2 > 4)
+        {
+            return Err("invalid move encoding or visit total".into());
+        }
         // Independent f32 sums can put Q just outside the decisive probability mass.
         let max_q = (1.0 - self.root_d + 1e-4).min(1.0);
         if (0.0..=1.0).contains(&self.root_d) && self.root_q.abs() <= max_q {

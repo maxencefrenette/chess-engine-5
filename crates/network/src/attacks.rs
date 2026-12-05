@@ -1,5 +1,5 @@
 //! Squares attacked by each color, including defended pieces and pinned attackers.
-use chess_data::Board;
+use chess_encoding::Board;
 
 #[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]

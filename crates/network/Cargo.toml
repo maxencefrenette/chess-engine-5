@@ -7,8 +7,8 @@ edition.workspace = true
 cuda = ["candle-core/cuda", "candle-nn/cuda"]
 
 [dependencies]
+chess-encoding = { path = "../encoding" }
 chess-config = { path = "../config" }
-chess-data = { path = "../data" }
 candle-core.workspace = true
 candle-nn.workspace = true
 serde.workspace = true

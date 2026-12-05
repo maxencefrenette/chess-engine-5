@@ -54,7 +54,7 @@ impl Move {
             Some(Queen) => 4,
             _ => unreachable!("invalid promotion"),
         };
-        u16::from(self.from) | (u16::from(self.to) << 6) | (promotion << 12)
+        chess_encoding::pack_move(self.from, self.to, promotion)
     }
 }
 
@@ -167,7 +167,7 @@ impl Game {
         self.outcome_with_moves(&self.legal_moves())
     }
 
-    pub(crate) fn snapshot(&self, moves: &[Move]) -> chess_data::Board {
+    pub(crate) fn snapshot(&self, moves: &[Move]) -> chess_encoding::Board {
         let mut board = [0; 32];
         for (square, piece) in self.position.board.iter().enumerate() {
             if let Some((color, piece)) = piece {
@@ -189,7 +189,7 @@ impl Game {
                 castling |= 1 << bit;
             }
         }
-        chess_data::Board {
+        chess_encoding::Board {
             board,
             castling,
             ep_square: self.position.en_passant.unwrap_or(64),

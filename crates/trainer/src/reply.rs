@@ -74,10 +74,10 @@ impl Targets {
         for (i, reply) in rows.enumerate() {
             let Some(reply) = reply else { continue };
             count += 1;
-            let played = reply.played;
-            from[i] = (i * 64 + usize::from(played & 63)) as u32;
-            to[i] = (i * 64 + usize::from((played >> 6) & 63)) as u32;
-            promo[i * 5 + usize::from(played >> 12)] = 1.;
+            let (src, dst, promotion) = chess_encoding::unpack_move(reply.played);
+            from[i] = (i * 64 + usize::from(src)) as u32;
+            to[i] = (i * 64 + usize::from(dst)) as u32;
+            promo[i * 5 + usize::from(promotion)] = 1.;
             let total: f32 = reply.moves.iter().map(|m| f32::from(m.1)).sum();
             for (j, &(mv, visits)) in reply.moves.iter().enumerate() {
                 let k = i * width + j;
@@ -157,7 +157,7 @@ mod tests {
                 generation_ns_per_position: 1,
                 position: chess_data::Position {
                     ply,
-                    snapshot: chess_data::Board {
+                    snapshot: chess_encoding::Board {
                         board: [0; 32],
                         castling: 0,
                         ep_square: 64,

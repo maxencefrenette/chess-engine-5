@@ -138,7 +138,7 @@ mod tests {
             let mut packed = Vec::new();
             let mut expected = Vec::new();
             for i in 0..256usize {
-                let snapshot = chess_data::Board {
+                let snapshot = chess_encoding::Board {
                     board: std::array::from_fn(|s| {
                         (((s + i) % 13) | (((s * 7 + i) % 13) << 4)) as u8
                     }),

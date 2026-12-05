@@ -1,5 +1,5 @@
 use super::*;
-use chess_data::Board;
+use chess_encoding::Board;
 
 fn board(i: usize) -> (Board, bool) {
     (

@@ -8,7 +8,7 @@ use crate::{
     mcts::{Leaf, MoveVisits, Search},
 };
 
-pub(crate) type Input = ((chess_data::Board, bool), Vec<u16>);
+pub(crate) type Input = ((chess_encoding::Board, bool), Vec<u16>);
 
 impl Leaf {
     pub(crate) fn input(&self) -> Input {

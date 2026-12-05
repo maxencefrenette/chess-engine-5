@@ -4,6 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 
 [dependencies]
+chess-encoding = { path = "../encoding" }
 arrow-array = "58"
 arrow-schema = "58"
 parquet = { version = "58", default-features = false, features = ["arrow", "zstd"] }

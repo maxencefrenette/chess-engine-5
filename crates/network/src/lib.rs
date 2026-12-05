@@ -14,7 +14,7 @@ use candle_nn::{
     Init, LayerNorm, Linear, Module, VarBuilder, layer_norm, linear, linear_no_bias,
     ops::{layer_norm_slow, softmax, softmax_last_dim},
 };
-use chess_data::Board;
+use chess_encoding::Board;
 use value::{ValueConfig, ValueHead};
 
 pub const SQUARES: usize = 64;
@@ -387,9 +387,8 @@ pub fn encode_position(
 }
 
 pub fn move_indices(mv: u16) -> (u32, u32, f32) {
-    let from = u32::from(mv & 63);
-    let to = u32::from((mv >> 6) & 63);
-    let promotion = u32::from(mv >> 12);
+    let (from, to, promotion) = chess_encoding::unpack_move(mv);
+    let (from, to, promotion) = (u32::from(from), u32::from(to), u32::from(promotion));
     (
         from * 64 + to,
         to * 4 + promotion.saturating_sub(1),

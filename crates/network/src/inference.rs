@@ -5,7 +5,7 @@ pub(crate) mod cuda;
 
 use candle_core::{DType, Device};
 use chess_config::DeviceConfig;
-use chess_data::Board;
+use chess_encoding::Board;
 
 use crate::{Net, checkpoint::Checkpoint, policy_inputs::PolicyInputs, value::score_and_draw};
 

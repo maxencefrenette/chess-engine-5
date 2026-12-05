@@ -40,7 +40,7 @@ fn compile(
         .map_err(|e| candle_core::Error::Msg(e.clone()))
 }
 
-fn pack(board: &chess_data::Board, black: bool, row: &mut [u8]) -> Result<()> {
+fn pack(board: &chess_encoding::Board, black: bool, row: &mut [u8]) -> Result<()> {
     if board.board.iter().any(|&b| (b & 15) > 12 || (b >> 4) > 12) {
         candle_core::bail!("invalid piece code")
     }
@@ -57,7 +57,7 @@ fn pack(board: &chess_data::Board, black: bool, row: &mut [u8]) -> Result<()> {
 }
 
 pub(crate) fn board_tensor<'a>(
-    boards: impl ExactSizeIterator<Item = (&'a chess_data::Board, bool)>,
+    boards: impl ExactSizeIterator<Item = (&'a chess_encoding::Board, bool)>,
     maps: crate::AttackMaps,
     device: &Device,
 ) -> Result<Tensor> {
@@ -122,7 +122,7 @@ impl Inference {
     pub(super) fn evaluate(
         &mut self,
         net: &Net,
-        positions: impl ExactSizeIterator<Item = (chess_data::Board, bool)>,
+        positions: impl ExactSizeIterator<Item = (chess_encoding::Board, bool)>,
         moves: impl ExactSizeIterator<Item = impl ExactSizeIterator<Item = u16>> + Clone,
         device: &Device,
     ) -> Result<Logits> {

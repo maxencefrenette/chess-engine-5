@@ -394,10 +394,15 @@ version = "0.1.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
+ "chess-encoding",
  "parquet",
  "proptest",
  "tempfile",
 ]
+
+[[package]]
+name = "chess-encoding"
+version = "0.1.0"
 
 [[package]]
 name = "chess-engine"
@@ -406,6 +411,7 @@ dependencies = [
  "candle-core",
  "chess-config",
  "chess-data",
+ "chess-encoding",
  "chess-network",
  "chess-opening-book",
  "clap",
@@ -433,7 +439,7 @@ dependencies = [
  "candle-core",
  "candle-nn",
  "chess-config",
- "chess-data",
+ "chess-encoding",
  "proptest",
  "serde",
  "toml",
@@ -456,6 +462,7 @@ dependencies = [
  "candle-nn",
  "chess-config",
  "chess-data",
+ "chess-encoding",
  "chess-network",
  "clap",
  "proptest",

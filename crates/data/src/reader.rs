@@ -91,7 +91,7 @@ pub fn read_shard(path: &Path, mut visit: impl FnMut(Row) -> Result<()>) -> Resu
                 root_q: root_q.value(i),
                 root_d: root_d.value(i),
             };
-            position.validate_root()?;
+            position.validate()?;
             visit(Row {
                 game_id: ids.value(i),
                 value,
@@ -107,7 +107,7 @@ fn decode_policy(moves: &[u8], visits: &[u8]) -> Result<Vec<(u16, u16)>> {
     if moves.len() != visits.len() || !moves.len().is_multiple_of(2) {
         return Err("invalid packed policy lengths".into());
     }
-    let pairs: Vec<_> = moves
+    Ok(moves
         .chunks_exact(2)
         .zip(visits.chunks_exact(2))
         .map(|(mv, count)| {
@@ -116,10 +116,5 @@ fn decode_policy(moves: &[u8], visits: &[u8]) -> Result<Vec<(u16, u16)>> {
                 u16::from_le_bytes([count[0], count[1]]),
             )
         })
-        .collect();
-    let total = pairs.iter().map(|&(_, n)| u64::from(n)).sum::<u64>();
-    if total == 0 || total > u64::from(u16::MAX) || pairs.iter().any(|&(mv, _)| mv >> 12 > 4) {
-        return Err("invalid move encoding or visit total".into());
-    }
-    Ok(pairs)
+        .collect())
 }

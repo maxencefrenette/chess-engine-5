@@ -11,7 +11,7 @@ pub struct PolicyInputs {
 
 impl PolicyInputs {
     pub fn from_boards<'a>(
-        boards: impl ExactSizeIterator<Item = (&'a chess_data::Board, bool)>,
+        boards: impl ExactSizeIterator<Item = (&'a chess_encoding::Board, bool)>,
         moves: impl ExactSizeIterator<Item = impl ExactSizeIterator<Item = u16>> + Clone,
         model: crate::ModelConfig,
         device: &Device,

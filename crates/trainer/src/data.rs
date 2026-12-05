@@ -13,7 +13,7 @@ use rand_chacha::ChaCha8Rng;
 use chess_network::{ModelConfig, policy_inputs::PolicyInputs};
 
 pub struct Row {
-    board: chess_data::Board,
+    board: chess_encoding::Board,
     black: bool,
     moves: Vec<(u16, u16)>,
     reply: Option<crate::reply::Reply>,
@@ -237,7 +237,8 @@ impl Batch {
 mod tests {
     use super::*;
 
-    use chess_data::{Board, Position};
+    use chess_data::Position;
+    use chess_encoding::Board;
 
     fn position(ply: u16, root_q: f32, root_d: f32) -> Position {
         Position {

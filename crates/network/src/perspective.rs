@@ -1,5 +1,5 @@
 //! Map Black's positions and packed move IDs into White's coordinate frame.
-use chess_data::Board;
+use chess_encoding::Board;
 
 #[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -21,7 +21,7 @@ impl Perspective {
 
     pub fn move_mask(self, black: bool) -> u16 {
         if black && matches!(self, Self::SideToMove) {
-            56 | (56 << 6)
+            chess_encoding::pack_move(56, 56, 0)
         } else {
             0
         }
