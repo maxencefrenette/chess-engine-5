@@ -1,4 +1,5 @@
 [tools]
+hk = "2.15.0"
 rust = "1.95.0"
 
 [tasks.test]

@@ -1,0 +1,15 @@
+amends "hk:/Config.pkl"
+
+hooks {
+  ["pre-commit"] {
+    fix = true
+    stash = "git"
+    steps {
+      ["rustfmt"] {
+        glob = "*.rs"
+        fix = "rustfmt --edition 2024 --config skip_children=true {{files}}"
+        stage = "*.rs"
+      }
+    }
+  }
+}
