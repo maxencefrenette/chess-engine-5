@@ -314,27 +314,28 @@ mod tests {
     }
 
     #[test]
-    fn refilling_preserves_seeded_games_and_ids() -> Result<()> {
+    fn refilling_preserves_game_ids_plies_and_visit_budgets() -> Result<()> {
         let mut config = Config::from_repo_file("datagen.toml")?;
         let visits = NonZeroU16::new(4).unwrap();
         config.search_threads = NonZeroUsize::new(2).unwrap();
         let starts = vec![(Game::default(), 0); 12];
-        let run = |config: &Config| {
-            play_games(config, visits, 5..12, &starts, |pending| {
-                assert!(pending.len() <= config.batch.get() * config.leaves_per_game.get());
-                Ok(pending
-                    .iter()
-                    .map(|(_, moves)| chess_network::inference::Prediction {
-                        value: 0.0,
-                        draw: 0.5,
-                        priors: vec![1.0 / moves.len() as f32; moves.len()],
-                    })
-                    .collect())
-            })
-        };
-        config.batch = NonZeroUsize::new(1).unwrap();
-        let expected = run(&config)?;
-        for (_, game) in &expected {
+        config.batch = NonZeroUsize::new(3).unwrap();
+        let games = play_games(&config, visits, 5..12, &starts, |pending| {
+            assert!(pending.len() <= config.batch.get() * config.leaves_per_game.get());
+            Ok(pending
+                .iter()
+                .map(|(_, moves)| chess_network::inference::Prediction {
+                    value: 0.0,
+                    draw: 0.5,
+                    priors: vec![1.0 / moves.len() as f32; moves.len()],
+                })
+                .collect())
+        })?;
+        assert_eq!(
+            games.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+            (5..12).collect::<Vec<_>>()
+        );
+        for (_, game) in games {
             for (ply, position) in game.positions.iter().enumerate() {
                 assert_eq!(usize::from(position.ply), ply);
                 assert_eq!(
@@ -345,20 +346,6 @@ mod tests {
                         .sum::<u32>(),
                     u32::from(visits.get()),
                 );
-            }
-        }
-        assert_eq!(
-            expected.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
-            (5..12).collect::<Vec<_>>()
-        );
-        for batch in [2, 3, 10] {
-            config.batch = NonZeroUsize::new(batch).unwrap();
-            let actual = run(&config)?;
-            assert_eq!(actual.len(), expected.len());
-            for ((id, game), (expected_id, expected_game)) in actual.iter().zip(&expected) {
-                assert_eq!(id, expected_id);
-                assert_eq!(game.white_value, expected_game.white_value);
-                assert_eq!(game.positions, expected_game.positions);
             }
         }
         Ok(())

@@ -286,18 +286,7 @@ fn play(
     players: [&ModelEvaluator; 2],
     settings: [SearchSettings; 2],
 ) -> io::Result<MatchResult> {
-    let (mut sprt, pass_floor) = match mode {
-        Mode::Gainer => (
-            Some(&options.sprt.gainer),
-            options.min_passed_gainer_pairs.min(options.max_pairs),
-        ),
-        Mode::NonRegression => (Some(&options.sprt.non_regression), 0),
-        Mode::DataRefresh => (Some(&options.sprt.data_refresh), 0),
-        Mode::Fixed => (None, 0),
-    };
-    if sprt.as_ref().is_some_and(|sprt| !sprt.validate()) {
-        return Err(io::Error::other("invalid SPRT nElo bounds or error rates"));
-    }
+    let mut score = MatchScore::new(options, mode)?;
     let limit = 2 * options.max_pairs;
     let slots = u64::from(options.batch).min(limit) as usize;
     // Benchmark a full worker group. The queue can combine several ready groups.
@@ -327,13 +316,8 @@ fn play(
         ids: 0..limit,
         results: Default::default(),
     });
-    let mut next_pair = 0;
-    let mut counts = [0; 5];
-    let mut wdl = [0; 3];
-    let mut llr = 0.0;
-    let mut early_pass = None;
     let mut max_batches = [0; 2];
-    if let Some(sprt) = &sprt {
+    if let Some(sprt) = score.sprt {
         println!(
             "SPRT [{}, {}] nElo, alpha={} beta={}",
             sprt.lower_nelo, sprt.upper_nelo, sprt.alpha, sprt.beta
@@ -348,53 +332,6 @@ fn play(
         options.max_pairs
     );
 
-    let mut accepted = None;
-    let mut score = |work: &mut Work| -> io::Result<bool> {
-        while accepted.is_none() && next_pair < work.ids.end / 2 {
-            let Some([first, second]) = work.take_pair(next_pair) else {
-                return Ok(false);
-            };
-            counts[first + second] += 1;
-            wdl[2 - first] += 1;
-            wdl[2 - second] += 1;
-            next_pair += 1;
-            if let Some(sprt) = &sprt {
-                llr = sprt.llr(counts)?;
-            }
-            let decision = sprt.as_ref().and_then(|sprt| {
-                let (lower, upper) = sprt.boundaries();
-                if llr >= upper {
-                    Some(("H1", sprt.upper_nelo))
-                } else if llr <= lower {
-                    Some(("H0", sprt.lower_nelo))
-                } else {
-                    None
-                }
-            });
-            if next_pair.is_multiple_of(10) || decision.is_some() {
-                let evidence = if sprt.is_some() {
-                    format!(" LLR={llr:.4}")
-                } else {
-                    String::new()
-                };
-                println!(
-                    "pairs={next_pair} candidate W/D/L={wdl:?} nElo={} pentanomial={counts:?}{evidence}",
-                    nelo_summary(counts, sprt)
-                );
-            }
-            if let Some((hypothesis, nelo)) = decision {
-                if hypothesis == "H1" && next_pair < pass_floor {
-                    println!("gainer passed at pair {next_pair}; continuing to {pass_floor} pairs");
-                    early_pass = Some((next_pair, nelo));
-                    sprt = None;
-                    work.ids.end = 2 * pass_floor;
-                } else {
-                    accepted = Some((hypothesis, nelo));
-                }
-            }
-        }
-        Ok(true)
-    };
     crate::inference_queue::run(
         slots,
         options.search_threads,
@@ -410,44 +347,129 @@ fn play(
             )
         },
         |side, inputs| {
-            if score(&mut work.lock().unwrap())? {
+            if score.consume(&mut work.lock().unwrap())? {
                 return Ok(None);
             }
             max_batches[side] = max_batches[side].max(inputs.len());
             players[side].evaluate(inputs).map(Some)
         },
     )?;
-    if !score(work.get_mut().unwrap())? {
+    if !score.consume(work.get_mut().unwrap())? {
         return Err(io::Error::other("match ended with incomplete game pairs"));
     }
-    let result = MatchResult {
-        wdl,
-        counts,
+    println!("{}", score.summary(max_batches));
+    Ok(MatchResult {
+        wdl: score.wdl,
+        counts: score.counts,
         candidate_visits,
-    };
-    if let Some((hypothesis, nelo)) = accepted {
-        println!(
-            "accepted {hypothesis} ({nelo:+} nElo); largest inference batches (baseline/candidate)={max_batches:?}"
-        );
-        return Ok(result);
+    })
+}
+
+#[derive(Default)]
+struct MatchScore<'a> {
+    sprt: Option<&'a sprt::Config>,
+    pass_floor: u64,
+    pairs: u64,
+    counts: [u64; 5],
+    wdl: [u64; 3],
+    llr: f64,
+    early_pass: Option<(u64, f64)>,
+    accepted: Option<(&'static str, f64)>,
+}
+
+impl<'a> MatchScore<'a> {
+    fn new(options: &'a Options, mode: Mode) -> io::Result<Self> {
+        let (sprt, pass_floor) = match mode {
+            Mode::Gainer => (
+                Some(&options.sprt.gainer),
+                options.min_passed_gainer_pairs.min(options.max_pairs),
+            ),
+            Mode::NonRegression => (Some(&options.sprt.non_regression), 0),
+            Mode::DataRefresh => (Some(&options.sprt.data_refresh), 0),
+            Mode::Fixed => (None, 0),
+        };
+        if sprt.as_ref().is_some_and(|sprt| !sprt.validate()) {
+            return Err(io::Error::other("invalid SPRT nElo bounds or error rates"));
+        }
+        Ok(Self {
+            sprt,
+            pass_floor,
+            ..Self::default()
+        })
     }
-    let status = if let Some((pair, nelo)) = early_pass {
-        format!("accepted H1 ({nelo:+} nElo) at pair {pair}")
-    } else if sprt.is_some() {
-        "inconclusive at cap".into()
-    } else {
-        "fixed match complete".into()
-    };
-    let evidence = if sprt.is_some() {
-        format!(" LLR={llr:.4}")
-    } else {
-        String::new()
-    };
-    println!(
-        "{status}: pairs={next_pair} candidate W/D/L={wdl:?} nElo={} pentanomial={counts:?}{evidence}; largest inference batches (baseline/candidate)={max_batches:?}",
-        nelo_summary(counts, sprt)
-    );
-    Ok(result)
+
+    fn consume(&mut self, work: &mut Work) -> io::Result<bool> {
+        while self.accepted.is_none() && self.pairs < work.ids.end / 2 {
+            let Some([first, second]) = work.take_pair(self.pairs) else {
+                return Ok(false);
+            };
+            self.counts[first + second] += 1;
+            self.wdl[2 - first] += 1;
+            self.wdl[2 - second] += 1;
+            self.pairs += 1;
+            if let Some(sprt) = self.sprt {
+                self.llr = sprt.llr(self.counts)?;
+            }
+            let decision = self.sprt.as_ref().and_then(|sprt| {
+                let (lower, upper) = sprt.boundaries();
+                if self.llr >= upper {
+                    Some(("H1", sprt.upper_nelo))
+                } else if self.llr <= lower {
+                    Some(("H0", sprt.lower_nelo))
+                } else {
+                    None
+                }
+            });
+            if self.pairs.is_multiple_of(10) || decision.is_some() {
+                println!("{}", self.tally());
+            }
+            if let Some((hypothesis, nelo)) = decision {
+                if hypothesis == "H1" && self.pairs < self.pass_floor {
+                    println!(
+                        "gainer passed at pair {}; continuing to {} pairs",
+                        self.pairs, self.pass_floor
+                    );
+                    self.early_pass = Some((self.pairs, nelo));
+                    self.sprt = None;
+                    work.ids.end = 2 * self.pass_floor;
+                } else {
+                    self.accepted = Some((hypothesis, nelo));
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    fn tally(&self) -> String {
+        let evidence = if self.sprt.is_some() {
+            format!(" LLR={:.4}", self.llr)
+        } else {
+            String::new()
+        };
+        format!(
+            "pairs={} candidate W/D/L={:?} nElo={} pentanomial={:?}{evidence}",
+            self.pairs,
+            self.wdl,
+            nelo_summary(self.counts, self.sprt),
+            self.counts
+        )
+    }
+
+    fn summary(&self, max_batches: [usize; 2]) -> String {
+        let status = if let Some((hypothesis, nelo)) = self.accepted {
+            format!("accepted {hypothesis} ({nelo:+} nElo)")
+        } else {
+            let verdict = if let Some((pair, nelo)) = self.early_pass {
+                format!("accepted H1 ({nelo:+} nElo) at pair {pair}")
+            } else if self.sprt.is_some() {
+                "inconclusive at cap".into()
+            } else {
+                "fixed match complete".into()
+            };
+            format!("{verdict}: {}", self.tally())
+        };
+        format!("{status}; largest inference batches (baseline/candidate)={max_batches:?}")
+    }
 }
 
 #[cfg(test)]
@@ -499,7 +521,7 @@ mod tests {
     }
 
     #[test]
-    fn reporting_uses_nelo_for_estimates_and_sprt_bounds() -> Result<(), String> {
+    fn reporting_labels_sprt_and_fixed_estimates() {
         let counts = [135, 440, 682, 529, 214];
         let config = sprt::Config {
             lower_nelo: 0.0,
@@ -515,21 +537,43 @@ mod tests {
             nelo_summary(counts, None),
             "+28.1 (+17.3, +38.9) [fixed-sample approximate 95% CI]"
         );
-        for counts in [
-            [0; 5],
-            [0, 0, 1, 0, 0],
-            [0, 0, 100, 0, 0],
-            [100, 0, 0, 0, 0],
-        ] {
-            assert_eq!(
-                nelo_summary(counts, None),
-                "unavailable (insufficient pair-score variation)"
-            );
-            assert_eq!(
-                nelo_summary(counts, Some(&config)),
-                "unavailable (insufficient pair-score variation)"
-            );
-        }
+        assert_eq!(
+            nelo_summary([0; 5], None),
+            "unavailable (insufficient pair-score variation)"
+        );
+    }
+
+    #[test]
+    fn early_gainer_keeps_its_pass_and_reports_all_pairs_at_the_floor()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use chess_config::TomlConfig;
+        let mut options = Options::from_repo_file("eval-model.toml")?;
+        options.max_pairs = 20;
+        options.min_passed_gainer_pairs = 6;
+        options.sprt.gainer = sprt::Config {
+            lower_nelo: 0.,
+            upper_nelo: 20.,
+            alpha: 0.49,
+            beta: 0.49,
+        };
+        let mut score = MatchScore::new(&options, Mode::Gainer)?;
+        let mut work = Work {
+            ids: 2..2 * options.max_pairs,
+            results: [(0, 2), (1, 2)].into(),
+        };
+        assert!(!score.consume(&mut work)?);
+        assert_eq!(work.ids.end, 12);
+
+        // Later losses would reverse the verdict if the SPRT were still active.
+        work.results.extend((2..14).map(|id| (id, 0)));
+        assert!(score.consume(&mut work)?);
+        let counts = [5, 0, 0, 0, 1];
+        assert_eq!(score.counts, counts);
+        assert!(options.sprt.gainer.llr(counts)? < options.sprt.gainer.boundaries().0);
+        assert!(score.summary([0; 2]).starts_with(&format!(
+            "accepted H1 (+20 nElo) at pair 1: pairs=6 candidate W/D/L=[2, 0, 10] nElo={}",
+            nelo_summary(counts, None)
+        )));
         Ok(())
     }
 

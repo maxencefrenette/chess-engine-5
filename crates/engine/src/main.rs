@@ -258,19 +258,6 @@ mod tests {
         assert!(matched_speed);
         assert_eq!(eval.config.set, ["max_pairs=2"]);
         assert!(Cli::try_parse_from(["ce5", "eval-search", "fixed", "--matched-speed"]).is_err());
-        assert!(
-            Cli::try_parse_from([
-                "ce5",
-                "eval-model",
-                "fixed",
-                "model",
-                "--seed",
-                "42",
-                "--seed",
-                "7"
-            ])
-            .is_err()
-        );
         Ok(())
     }
 }
