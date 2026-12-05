@@ -10,6 +10,10 @@ hooks {
         fix = "rustfmt --edition 2024 --config skip_children=true {{files}}"
         stage = "*.rs"
       }
+      ["lint"] {
+        depends = List("rustfmt")
+        check = "mise run lint"
+      }
     }
   }
 }
