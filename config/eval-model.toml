@@ -1,4 +1,4 @@
-baseline_dir = "/data/chess/chess-engine-5/models/2026.12.05-gainers/auxiliary-move-square-policy/weight-0.08"
+baseline_dir = "/data/chess/chess-engine-5/models/2026.12.06-overnight/affine-board-channel-gate/scale-and-shift"
 opening_book = "UHO_Lichess_4560_v1.epd"
 device = "cuda"
 batch = 256

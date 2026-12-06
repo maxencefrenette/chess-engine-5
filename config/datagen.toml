@@ -1,4 +1,4 @@
-model = "/data/chess/chess-engine-5/models/2026.12.05-gainers/auxiliary-move-square-policy/weight-0.08"
+model = "/data/chess/chess-engine-5/models/2026.12.06-overnight/affine-board-channel-gate/scale-and-shift"
 output_dir = "/data/chess/chess-engine-5/training-data"
 device = "cuda"
 games_per_shard = 500
@@ -21,7 +21,8 @@ total_games = 9500
 root_move = { mode = "visits" }
 exploration = 1.4
 root_exploration = 1.4
+root_mobility_weight = 0.0
 reuse_subtree = true
-first_play = { mode = "zero" }
+first_play = { mode = "parent", reduction = 0.15 }
 pending_value = { mode = "loss", amount = 1.0 }
 policy_temperature = 1.35

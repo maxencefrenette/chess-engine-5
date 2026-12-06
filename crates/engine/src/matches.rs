@@ -302,10 +302,11 @@ fn play(
         .map(|n| scaled_visits(n, ratio));
     for (name, search) in ["baseline", "candidate"].into_iter().zip(&settings) {
         println!(
-            "{name} search: root_move={:?} exploration={} root_exploration={} reuse_subtree={} first_play={:?} pending_value={:?} policy_temperature={}",
+            "{name} search: root_move={:?} exploration={} root_exploration={} root_mobility_weight={} reuse_subtree={} first_play={:?} pending_value={:?} policy_temperature={}",
             search.root_move,
             search.exploration,
             search.root_exploration,
+            search.root_mobility_weight,
             search.reuse_subtree,
             search.first_play,
             search.pending_value,

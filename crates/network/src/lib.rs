@@ -259,8 +259,13 @@ impl Net {
                 .collect::<Result<_>>()?,
             gate: match config.gate {
                 GateConfig::Disabled {} => None,
-                GateConfig::Enabled { width } => {
-                    Some(ChannelGate::new(vb.pp("gate"), config.width, width.get())?)
+                GateConfig::Enabled { width } | GateConfig::Affine { width } => {
+                    Some(ChannelGate::new(
+                        vb.pp("gate"),
+                        config.width,
+                        width.get(),
+                        matches!(config.gate, GateConfig::Affine { .. }),
+                    )?)
                 }
             },
             smolgen_projection: match config.smolgen {

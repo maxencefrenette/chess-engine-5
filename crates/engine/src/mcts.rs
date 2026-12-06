@@ -70,7 +70,12 @@ impl Tree {
         root_initial_value: f32,
     ) -> Option<usize> {
         let exploration = if parent == 0 {
-            settings.root_exploration
+            if settings.root_mobility_weight == 0. {
+                settings.root_exploration
+            } else {
+                let mobility = (children.len() as f32 / 32.).sqrt().clamp(0.5, 1.5);
+                settings.root_exploration * (1. + settings.root_mobility_weight * (mobility - 1.))
+            }
         } else {
             settings.exploration
         };
@@ -443,6 +448,7 @@ mod tests {
             root_move: RootMove::Visits {},
             exploration,
             root_exploration: exploration,
+            root_mobility_weight: 0.,
             first_play: FirstPlay::Zero {},
             pending_value: PendingValue::Loss { amount: 1.0 },
             policy_temperature: 1.0,
@@ -459,6 +465,12 @@ mod tests {
         tree.nodes[3].prior = 1.;
         let mut settings = settings(3.);
         settings.root_exploration = 0.25;
+        assert_eq!(tree.select(0, 2..4, &settings, 0.), Some(2));
+        assert_eq!(tree.select(1, 2..4, &settings, 0.), Some(3));
+
+        settings.root_exploration = 0.75;
+        assert_eq!(tree.select(0, 2..4, &settings, 0.), Some(3));
+        settings.root_mobility_weight = 1.;
         assert_eq!(tree.select(0, 2..4, &settings, 0.), Some(2));
         assert_eq!(tree.select(1, 2..4, &settings, 0.), Some(3));
     }

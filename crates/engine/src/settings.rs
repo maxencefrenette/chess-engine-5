@@ -12,6 +12,9 @@ pub struct SearchSettings {
     pub exploration: f32,
     #[range(min = 0.0)]
     pub root_exploration: f32,
+    /// Blend root exploration toward a multiplier based on the number of legal moves.
+    #[range(min = -1.0, max = 1.0)]
+    pub root_mobility_weight: f32,
     pub reuse_subtree: bool,
     pub first_play: FirstPlay,
     pub pending_value: PendingValue,

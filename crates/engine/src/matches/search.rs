@@ -129,6 +129,7 @@ mod tests {
             root_move: crate::settings::RootMove::Visits {},
             exploration: 1.4,
             root_exploration: 1.4,
+            root_mobility_weight: 0.,
             reuse_subtree: true,
             first_play: crate::settings::FirstPlay::Zero {},
             pending_value: crate::settings::PendingValue::Loss { amount: 1.0 },
