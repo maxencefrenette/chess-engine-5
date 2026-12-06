@@ -171,6 +171,19 @@ fn encode_row(
     })
 }
 
+pub fn square_policy_targets(rows: &[&Row], device: &Device) -> candle_core::Result<Tensor> {
+    let mut targets = vec![0.0f32; rows.len() * 64 * 2];
+    for (board, row) in rows.iter().enumerate() {
+        for &(mv, visits) in &row.moves {
+            let (from, to, _) = chess_encoding::unpack_move(mv);
+            let mass = f32::from(visits) / row.total_visits;
+            targets[(board * 64 + usize::from(from)) * 2] += mass;
+            targets[(board * 64 + usize::from(to)) * 2 + 1] += mass;
+        }
+    }
+    Tensor::from_vec(targets, (rows.len(), 64, 2), device)
+}
+
 pub struct Batch {
     pub inputs: PolicyInputs,
     pub mask: Tensor,
@@ -248,6 +261,35 @@ mod tests {
             root_d,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn square_policy_sums_visits_across_moves_and_promotions() -> Result<()> {
+        use chess_encoding::pack_move;
+        let row = Row {
+            board: Board::empty(0, 64, 0, 1)?,
+            black: false,
+            moves: vec![
+                (pack_move(48, 56, 1), 1),
+                (pack_move(48, 56, 4), 2),
+                (pack_move(49, 56, 3), 1),
+            ],
+            total_visits: 4.,
+            value: [0., 1., 0.],
+            use_value: true,
+            reply: None,
+        };
+        let mut expected = vec![[0., 0.]; 64];
+        expected[48][0] = 0.75;
+        expected[49][0] = 0.25;
+        expected[56][1] = 1.;
+        assert_eq!(
+            square_policy_targets(&[&row], &Device::Cpu)?
+                .get(0)?
+                .to_vec2::<f32>()?,
+            expected
+        );
+        Ok(())
     }
 
     #[test]

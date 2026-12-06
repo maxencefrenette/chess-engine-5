@@ -1,7 +1,7 @@
 use std::{fmt::Write, fs, time::Instant};
 
 use candle_core::{DType, Device, Tensor};
-use candle_nn::{VarBuilder, VarMap, ops::log_softmax};
+use candle_nn::{Module, VarBuilder, VarMap, ops::log_softmax};
 use chess_network::{Net, checkpoint};
 use serde_json::json;
 
@@ -157,6 +157,15 @@ pub fn run(config: Config, device: &Device) -> Result<()> {
             )
         })
         .transpose()?;
+    let square_head = (config.square_policy_weight > 0.)
+        .then(|| {
+            candle_nn::linear_no_bias(
+                model.width,
+                2,
+                VarBuilder::from_varmap(&parameters, DType::F32, device).pp("square_policy"),
+            )
+        })
+        .transpose()?;
     let mut optimizer = crate::packed_adamw::PackedAdamW::new(parameters.all_vars(), adamw.into())?;
     let mut history = Vec::with_capacity(planned_steps.div_ceil(METRICS_INTERVAL));
     device.synchronize()?;
@@ -180,6 +189,12 @@ pub fn run(config: Config, device: &Device) -> Result<()> {
         let (policy, wdl, encoded) = batch.inputs.logits_with_features(&net)?;
         let [policy, value] = losses((policy, wdl), &batch)?;
         let mut objective = (&policy + (&value * value_loss_weight)?)?;
+        if let Some(head) = &square_head {
+            let targets = data::square_policy_targets(&batch_rows, device)?;
+            let log_probs = log_softmax(&head.forward(&encoded)?, 1)?;
+            let loss = (&log_probs * &targets)?.sum(1)?.mean_all()?.neg()?;
+            objective = (objective + (loss * config.square_policy_weight)?)?;
+        }
         if let (Some(head), Some(target)) = (&reply_head, &batch.reply) {
             objective = (objective + (head.loss(&encoded, target)? * config.reply_weight)?)?;
         }
@@ -227,7 +242,7 @@ pub fn run(config: Config, device: &Device) -> Result<()> {
         .lock()
         .unwrap()
         .iter()
-        .filter(|(name, _)| !name.starts_with("reply."))
+        .filter(|(name, _)| !name.starts_with("reply.") && !name.starts_with("square_policy."))
         .map(|(name, var)| (name.clone(), var.as_tensor().detach()))
         .collect();
     let builder = VarBuilder::from_tensors(tensors.clone(), DType::F32, device);

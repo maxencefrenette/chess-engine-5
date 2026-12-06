@@ -1,6 +1,7 @@
 output_dir = "/data/chess/chess-engine-5/models/smolgen-experiment"
 device = "cuda"
 batch_size = 128
+square_policy_weight = 0.08
 reply_weight = 0.15
 seed = 20261203
 value_sample_rate = 1.0
@@ -9,13 +10,13 @@ value_loss_weight = 0.6
 
 # Sources are interleaved during training. The last supplies the held-out games.
 [[sources]]
-dataset = "/data/chess/chess-engine-5/models/2026.12.04-day/remove-opening-cooling/data/v4/1796422712516449703-363670/source-0-400-visits"
-num_positions = 538900
+dataset = "/data/chess/chess-engine-5/models/2026.12.05-gainers/self-play-generation-2/data/v4/1796460180019333839-596977/source-0-400-visits"
+num_positions = 513800
 epochs = 24.0
 
 [[sources]]
-dataset = "/data/chess/chess-engine-5/models/2026.12.04-day/remove-opening-cooling/data/v4/1796422712516449703-363670/source-1-800-visits"
-num_positions = 538900
+dataset = "/data/chess/chess-engine-5/models/2026.12.05-gainers/self-play-generation-2/data/v4/1796460180019333839-596977/source-1-800-visits"
+num_positions = 513800
 epochs = 24.0
 
 [optimizer]
