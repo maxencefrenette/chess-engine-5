@@ -12,6 +12,8 @@ use candle_core::{CpuStorage, CudaStorage, DType, Device, InplaceOp1, Layout, Re
 
 use crate::Net;
 
+mod attention;
+pub(crate) use attention::BiasSoftmax;
 mod encode;
 mod policy;
 use encode::{DecodeMoves, Encode, PACKED};

@@ -54,12 +54,26 @@ impl InferencePrecision {
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SmolgenConfig {
-    Enabled {
-        compression: usize,
-        hidden: usize,
-        head_width: usize,
-    },
+    Enabled(SmolgenDimensions),
+    Shared(SmolgenDimensions),
     Disabled {},
+}
+
+#[chess_config::toml_config]
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+pub struct SmolgenDimensions {
+    compression: usize,
+    hidden: usize,
+    head_width: usize,
+}
+
+impl SmolgenConfig {
+    fn dimensions(self) -> Option<SmolgenDimensions> {
+        match self {
+            Self::Enabled(dims) | Self::Shared(dims) => Some(dims),
+            Self::Disabled {} => None,
+        }
+    }
 }
 
 impl ModelConfig {
@@ -82,11 +96,11 @@ impl ModelConfig {
                 "model dimensions must be positive and width must be divisible by heads"
             );
         }
-        if let SmolgenConfig::Enabled {
+        if let Some(SmolgenDimensions {
             compression,
             hidden,
             head_width,
-        } = self.smolgen
+        }) = self.smolgen.dimensions()
             && [compression, hidden, head_width].contains(&0)
         {
             candle_core::bail!("Smolgen dimensions must be positive");
@@ -118,13 +132,12 @@ struct Smolgen {
 }
 
 impl Smolgen {
-    fn new(
-        vb: VarBuilder,
-        config: ModelConfig,
-        compression: usize,
-        hidden: usize,
-        head_width: usize,
-    ) -> Result<Self> {
+    fn new(vb: VarBuilder, config: ModelConfig, dimensions: SmolgenDimensions) -> Result<Self> {
+        let SmolgenDimensions {
+            compression,
+            hidden,
+            head_width,
+        } = dimensions;
         let heads_width = config.heads * head_width;
         Ok(Self {
             head_width,
@@ -147,6 +160,28 @@ impl Smolgen {
     }
 }
 
+fn attention_probabilities(scores: &Tensor, bias: Option<&Tensor>, scale: f64) -> Result<Tensor> {
+    #[cfg(feature = "cuda")]
+    if let Some(bias) = bias
+        && scores.device().is_cuda()
+        && scores.dtype() == candle_core::DType::BF16
+        && !scores.track_op()
+        && !bias.track_op()
+    {
+        return scores.apply_op2_no_bwd(bias, &inference::cuda::BiasSoftmax(scale as f32));
+    }
+    let scores = scores.affine(scale, 0.)?;
+    let logits = match bias {
+        Some(bias) => (&scores + bias)?,
+        None => scores,
+    };
+    if logits.track_op() {
+        softmax(&logits, 3)
+    } else {
+        softmax_last_dim(&logits)
+    }
+}
+
 struct Block {
     qkv: Linear,
     attention_out: Linear,
@@ -166,51 +201,41 @@ impl Block {
             expand: linear(config.width, config.ffn_width, vb.pp("expand"))?,
             contract: linear(config.ffn_width, config.width, vb.pp("contract"))?,
             ffn_norm: layer_norm(config.width, 1e-5, vb.pp("ffn_norm"))?,
-            smolgen: match config.smolgen {
-                SmolgenConfig::Enabled {
-                    compression,
-                    hidden,
-                    head_width,
-                } => Some(Smolgen::new(
-                    vb.pp("smolgen"),
-                    config,
-                    compression,
-                    hidden,
-                    head_width,
-                )?),
-                SmolgenConfig::Disabled {} => None,
-            },
+            smolgen: config
+                .smolgen
+                .dimensions()
+                .map(|dims| Smolgen::new(vb.pp("smolgen"), config, dims))
+                .transpose()?,
         })
     }
 
     fn forward(
         &self,
         x: &Tensor,
-        projection: Option<&Linear>,
+        attention_bias: Option<&Tensor>,
         config: ModelConfig,
     ) -> Result<Tensor> {
         let batch = x.dim(0)?;
         let qkv = self.qkv.forward(x)?;
-        let heads = |part| -> Result<Tensor> {
-            qkv.narrow(2, part * config.width, config.width)?
-                .reshape((batch, SQUARES, config.heads, config.width / config.heads))?
-                .transpose(1, 2)?
-                .contiguous()
-        };
-        let (q, k, v) = (heads(0)?, heads(1)?, heads(2)?);
-        let scores = q
-            .matmul(&k.transpose(2, 3)?)?
-            .affine(((config.width / config.heads) as f64).sqrt().recip(), 0.)?;
-        let scores = if let Some(smolgen) = &self.smolgen {
-            (&scores + &smolgen.forward(x, projection.expect("Smolgen projection"), config)?)?
+        let head_width = config.width / config.heads;
+        let (q, k, v) = if qkv.device().is_cuda() && !qkv.track_op() {
+            let packed = qkv
+                .reshape((batch, SQUARES, 3, config.heads, head_width))?
+                .permute([2, 0, 3, 1, 4])?
+                .contiguous()?;
+            (packed.get(0)?, packed.get(1)?, packed.get(2)?)
         } else {
-            scores
+            let heads = |part| -> Result<Tensor> {
+                qkv.narrow(2, part * config.width, config.width)?
+                    .reshape((batch, SQUARES, config.heads, head_width))?
+                    .transpose(1, 2)?
+                    .contiguous()
+            };
+            (heads(0)?, heads(1)?, heads(2)?)
         };
-        let probs = if scores.track_op() {
-            softmax(&scores, 3)?
-        } else {
-            softmax_last_dim(&scores)?
-        };
+        let scores = q.matmul(&k.transpose(2, 3)?)?;
+        let probs =
+            attention_probabilities(&scores, attention_bias, (head_width as f64).sqrt().recip())?;
         let attention =
             probs
                 .matmul(&v)?
@@ -255,7 +280,17 @@ impl Net {
                 },
             )?,
             layers: (0..config.layers)
-                .map(|i| Block::new(vb.pp("blocks").pp(i), config))
+                .map(|i| {
+                    let block = if i > 0 && matches!(config.smolgen, SmolgenConfig::Shared(_)) {
+                        ModelConfig {
+                            smolgen: SmolgenConfig::Disabled {},
+                            ..config
+                        }
+                    } else {
+                        config
+                    };
+                    Block::new(vb.pp("blocks").pp(i), block)
+                })
                 .collect::<Result<_>>()?,
             gate: match config.gate {
                 GateConfig::Disabled {} => None,
@@ -268,14 +303,17 @@ impl Net {
                     )?)
                 }
             },
-            smolgen_projection: match config.smolgen {
-                SmolgenConfig::Enabled { head_width, .. } => Some(linear_no_bias(
-                    head_width,
-                    SQUARES * SQUARES,
-                    vb.pp("smolgen_projection"),
-                )?),
-                SmolgenConfig::Disabled {} => None,
-            },
+            smolgen_projection: config
+                .smolgen
+                .dimensions()
+                .map(|dims| {
+                    linear_no_bias(
+                        dims.head_width,
+                        SQUARES * SQUARES,
+                        vb.pp("smolgen_projection"),
+                    )
+                })
+                .transpose()?,
             policy_query: linear(config.width, config.policy_width, vb.pp("policy_query"))?,
             policy_key: linear(config.width, config.policy_width, vb.pp("policy_key"))?,
             promotion: linear_no_bias(config.policy_width, 4, vb.pp("promotion"))?,
@@ -311,8 +349,20 @@ impl Net {
     fn encode(&self, position: &Tensor) -> Result<Tensor> {
         let position = position.to_dtype(self.input.weight().dtype())?;
         let mut x = self.input.forward(&position)?.broadcast_add(&self.square)?;
+        let mut attention_bias = None;
         for layer in &self.layers {
-            x = layer.forward(&x, self.smolgen_projection.as_ref(), self.config)?;
+            if let Some(smolgen) = &layer.smolgen {
+                attention_bias = Some(
+                    smolgen.forward(
+                        &x,
+                        self.smolgen_projection
+                            .as_ref()
+                            .expect("Smolgen projection"),
+                        self.config,
+                    )?,
+                );
+            }
+            x = layer.forward(&x, attention_bias.as_ref(), self.config)?;
         }
         if let Some(gate) = &self.gate {
             x = gate.forward(&x)?;

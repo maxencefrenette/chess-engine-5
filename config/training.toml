@@ -3,6 +3,7 @@ device = "cuda"
 batch_size = 128
 square_policy_weight = 0.08
 reply_weight = 0.15
+afterstate_weight = 0.35
 seed = 20261203
 value_sample_rate = 1.0
 root_wdl_fraction = 0.5
@@ -10,18 +11,18 @@ value_loss_weight = 0.6
 
 # Sources are interleaved during training. The last supplies the held-out games.
 [[sources]]
-dataset = "/data/chess/chess-engine-5/models/2026.12.06-overnight/parent-first-play-self-play/data/v4/1796539465193781005-1011623/source-0-400-visits"
-num_positions = 498000
-epochs = 24.0
+dataset = "/data/chess/chess-engine-5/models/ambitious-2026.12.07.0mQnCU/fresh-two-layer-generation/data/v4/1796745872306791598-2180674/source-0-400-visits"
+num_positions = 418800
+epochs = 20.0
 
 [[sources]]
-dataset = "/data/chess/chess-engine-5/models/2026.12.06-overnight/parent-first-play-self-play/data/v4/1796539465193781005-1011623/source-1-800-visits"
-num_positions = 498000
-epochs = 24.0
+dataset = "/data/chess/chess-engine-5/models/ambitious-2026.12.07.0mQnCU/fresh-two-layer-generation/data/v4/1796745872306791598-2180674/source-1-800-visits"
+num_positions = 418800
+epochs = 20.0
 
 [optimizer]
 kind = "adamw"
-learning_rate = 0.0028
+learning_rate = 0.0022
 beta1 = 0.9
 beta2 = 0.999
 eps = 1e-08
@@ -34,14 +35,14 @@ perspective = "side_to_move"
 inference_precision = "bf16"
 width = 64
 heads = 4
-layers = 1
+layers = 2
 gate = { mode = "affine", width = 64 }
-ffn_width = 256
+ffn_width = 128
 policy_width = 32
 value = { kind = "attention", hidden = 16 }
 
 [model.smolgen]
-mode = "enabled"
+mode = "shared"
 compression = 2
 hidden = 64
 head_width = 8

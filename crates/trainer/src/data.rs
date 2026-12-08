@@ -114,7 +114,7 @@ pub fn load(
         .sum::<u128>() as f64
         / 1e9;
     let started = std::time::Instant::now();
-    let replies = if config.reply_weight > 0. {
+    let replies = if config.reply_weight > 0. || config.afterstate_weight > 0. {
         crate::reply::targets(&train, config.model.perspective)
     } else {
         (0..train.len()).map(|_| None).collect()

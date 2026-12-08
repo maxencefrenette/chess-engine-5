@@ -149,11 +149,12 @@ pub fn run(config: Config, device: &Device) -> Result<()> {
         VarBuilder::from_varmap(&parameters, DType::F32, device),
         model,
     )?;
-    let reply_head = (config.reply_weight > 0.)
+    let reply_head = (config.reply_weight > 0. || config.afterstate_weight > 0.)
         .then(|| {
             crate::reply::Head::new(
                 VarBuilder::from_varmap(&parameters, DType::F32, device).pp("reply"),
                 model.width,
+                config.afterstate_weight > 0.,
             )
         })
         .transpose()?;
@@ -196,7 +197,11 @@ pub fn run(config: Config, device: &Device) -> Result<()> {
             objective = (objective + (loss * config.square_policy_weight)?)?;
         }
         if let (Some(head), Some(target)) = (&reply_head, &batch.reply) {
-            objective = (objective + (head.loss(&encoded, target)? * config.reply_weight)?)?;
+            let (reply, value) = head.losses(&encoded, target)?;
+            objective = (objective + (reply * config.reply_weight)?)?;
+            if let Some(v) = value {
+                objective = (objective + (v * config.afterstate_weight)?)?;
+            }
         }
         let lr = adamw.learning_rate * adamw.schedule.multiplier(index, planned_steps);
         optimizer.step(&objective.backward()?, lr)?;
