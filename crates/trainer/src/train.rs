@@ -154,6 +154,7 @@ pub fn run(config: Config, device: &Device) -> Result<()> {
             crate::reply::Head::new(
                 VarBuilder::from_varmap(&parameters, DType::F32, device).pp("reply"),
                 model.width,
+                config.reply_hidden.get(),
                 config.afterstate_weight > 0.,
             )
         })

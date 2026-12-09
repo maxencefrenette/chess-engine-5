@@ -15,6 +15,8 @@ use crate::Net;
 mod attention;
 pub(crate) use attention::BiasSoftmax;
 mod encode;
+mod ffn;
+pub(crate) use ffn::BiasReluSquare;
 mod policy;
 use encode::{DecodeMoves, Encode, PACKED};
 

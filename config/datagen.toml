@@ -1,4 +1,4 @@
-model = "/data/chess/chess-engine-5/models/ambitious-2026.12.07.0mQnCU/fresh-two-layer-generation/successor"
+model = "/data/chess/chess-engine-5/models/overnight-2026.12.08.2LD7Kr/refresh-after-wider-reply-decoder/successor"
 output_dir = "/data/chess/chess-engine-5/training-data"
 device = "cuda"
 games_per_shard = 500

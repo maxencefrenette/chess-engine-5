@@ -15,6 +15,7 @@ pub struct Config {
     pub(crate) afterstate_weight: f64,
     #[range(min = 0.0)]
     pub(crate) square_policy_weight: f64,
+    pub(crate) reply_hidden: NonZeroUsize,
     pub(crate) seed: u64,
     #[range(min_exclusive = 0.0, max = 1.0)]
     pub(crate) value_sample_rate: f64,

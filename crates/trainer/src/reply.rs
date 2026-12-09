@@ -115,13 +115,13 @@ pub struct Head {
 }
 
 impl Head {
-    pub fn new(vb: VarBuilder, width: usize, predict_value: bool) -> Result<Self> {
+    pub fn new(vb: VarBuilder, width: usize, hidden: usize, predict_value: bool) -> Result<Self> {
         Ok(Self {
             afterstate: predict_value
-                .then(|| linear(width, 3, vb.pp("afterstate")))
+                .then(|| linear(hidden, 3, vb.pp("afterstate")))
                 .transpose()?,
-            hidden: linear(3 * width + 5, width, vb.pp("hidden"))?,
-            logits: linear(width, 4096 + 256, vb.pp("policy"))?,
+            hidden: linear(3 * width + 5, hidden, vb.pp("hidden"))?,
+            logits: linear(hidden, 4096 + 256, vb.pp("policy"))?,
         })
     }
     pub fn losses(&self, encoded: &Tensor, target: &Targets) -> Result<(Tensor, Option<Tensor>)> {
@@ -204,6 +204,7 @@ mod tests {
         let device = &Device::Cpu;
         let head = Head::new(
             VarBuilder::from_varmap(&VarMap::new(), DType::F32, device),
+            8,
             8,
             true,
         )?;

@@ -182,6 +182,21 @@ fn attention_probabilities(scores: &Tensor, bias: Option<&Tensor>, scale: f64) -
     }
 }
 
+fn squared_relu_expansion(layer: &Linear, x: &Tensor) -> Result<Tensor> {
+    #[cfg(feature = "cuda")]
+    if let Some(bias) = layer.bias()
+        && x.device().is_cuda()
+        && x.dtype() == candle_core::DType::BF16
+        && !x.track_op()
+        && !layer.weight().track_op()
+        && !bias.track_op()
+    {
+        let raw = Linear::new(layer.weight().clone(), None).forward(x)?;
+        return raw.apply_op2_no_bwd(bias, &inference::cuda::BiasReluSquare);
+    }
+    layer.forward(x)?.relu()?.sqr()
+}
+
 struct Block {
     qkv: Linear,
     attention_out: Linear,
@@ -247,7 +262,7 @@ impl Block {
         )?;
         let ff = self
             .contract
-            .forward(&self.expand.forward(&x)?.relu()?.sqr()?)?;
+            .forward(&squared_relu_expansion(&self.expand, &x)?)?;
         normalize(&self.ffn_norm, &(&x + &ff)?)
     }
 }
