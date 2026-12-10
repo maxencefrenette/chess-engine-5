@@ -369,7 +369,7 @@ pub fn run(config: Config, device: &Device) -> Result<()> {
 mod tests {
     use candle_nn::{Optimizer, SGD};
     use chess_config::TomlConfig;
-    use chess_network::SQUARES;
+    use chess_network::{ModelConfig, policy_inputs::PolicyInputs};
 
     use super::*;
 
@@ -401,6 +401,25 @@ mod tests {
         Ok(())
     }
 
+    fn test_positions(model: ModelConfig) -> Result<PolicyInputs> {
+        let mut boards = Vec::new();
+        for square in [12, 20] {
+            let mut board = chess_encoding::Board::empty(0, 64, 0, 1)?;
+            board.set_piece(4, 6);
+            board.set_piece(60, 12);
+            board.set_piece(square, 1);
+            boards.push(board);
+        }
+        Ok(PolicyInputs::from_boards(
+            boards.iter().map(|board| (board, false)),
+            boards
+                .iter()
+                .map(|_| [4u16 | (3 << 6), 4 | (5 << 6)].into_iter()),
+            model,
+            &Device::Cpu,
+        )?)
+    }
+
     #[test]
     fn policy_loss_reaches_smolgen() -> Result<()> {
         let mut config = Config::from_repo_file("training.toml")?;
@@ -411,15 +430,8 @@ mod tests {
             VarBuilder::from_varmap(&params, DType::F32, device),
             config.model,
         )?;
-        let board = Tensor::randn(
-            0f32,
-            1.,
-            (1, SQUARES, config.model.input_channels()),
-            device,
-        )?;
-        let moves = Tensor::zeros((1, 1), DType::U32, device)?;
-        let promotes = Tensor::zeros((1, 1), DType::F32, device)?;
-        let (policy, _) = net.forward(&board, &moves, &moves, &promotes)?;
+        let inputs = test_positions(config.model)?;
+        let (policy, _) = inputs.logits(&net)?;
         let grads = policy.sum_all()?.backward()?;
         let params = params.data().lock().unwrap();
         for name in [
@@ -445,17 +457,10 @@ mod tests {
             VarBuilder::from_varmap(&params, DType::F32, device),
             config.model,
         )?;
-        let boards = Tensor::randn(
-            0f32,
-            1.,
-            (2, SQUARES, config.model.input_channels()),
-            device,
-        )?;
-        let moves = Tensor::zeros((2, 1), DType::U32, device)?;
-        let promotes = Tensor::zeros((2, 1), DType::F32, device)?;
+        let inputs = test_positions(config.model)?;
         let labels = Tensor::new(&[0_u32, 2], device)?;
         let objective = || -> candle_core::Result<Tensor> {
-            let (_, wdl) = net.forward(&boards, &moves, &moves, &promotes)?;
+            let (_, wdl) = inputs.logits(&net)?;
             candle_nn::loss::cross_entropy(&wdl, &labels)
         };
         // Zero output initialization needs one update before trunk gradients flow.

@@ -23,12 +23,12 @@ impl PolicyInputs {
         #[cfg(feature = "cuda")]
         if device.is_cuda() {
             let positions =
-                crate::inference::cuda::board_tensor(boards, model.attack_maps, device)?;
+                crate::inference::cuda::board_tensor(boards, model.encoding.maps(), device)?;
             return Self::from_tensor(positions, moves);
         }
         let mut features = Vec::with_capacity(size * SQUARES * model.input_channels());
         for (board, black) in boards {
-            crate::encode_position(&mut features, board, black, model.attack_maps);
+            crate::encode_position(&mut features, board, black, model.encoding.maps());
         }
         Self::from_tensor(
             Tensor::from_vec(features, (size, SQUARES, model.input_channels()), device)?,

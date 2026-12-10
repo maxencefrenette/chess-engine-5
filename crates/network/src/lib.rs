@@ -1,8 +1,11 @@
 mod attacks;
 mod channel_gate;
+mod pawn_files;
 pub use attacks::AttackMaps;
 use channel_gate::ChannelGate;
 pub use channel_gate::GateConfig;
+pub use pawn_files::InputEncoding;
+use pawn_files::PawnFiles;
 pub mod checkpoint;
 pub mod inference;
 pub mod perspective;
@@ -23,7 +26,8 @@ pub const INPUTS: usize = 21;
 #[derive(Clone, Copy, Debug, serde::Serialize)]
 pub struct ModelConfig {
     pub perspective: perspective::Perspective,
-    pub attack_maps: AttackMaps,
+    #[serde(alias = "attack_maps")]
+    pub encoding: InputEncoding,
     pub inference_precision: InferencePrecision,
     pub width: usize,
     pub heads: usize,
@@ -78,7 +82,7 @@ impl SmolgenConfig {
 
 impl ModelConfig {
     pub fn input_channels(self) -> usize {
-        INPUTS + self.attack_maps.channels()
+        INPUTS + self.encoding.maps().channels()
     }
 
     fn validate(self) -> Result<()> {
@@ -270,6 +274,7 @@ impl Block {
 pub struct Net {
     config: ModelConfig,
     input: Linear,
+    pawn_file: Option<PawnFiles>,
     square: Tensor,
     layers: Vec<Block>,
     gate: Option<ChannelGate>,
@@ -286,6 +291,7 @@ impl Net {
         Ok(Self {
             config,
             input: linear(config.input_channels(), config.width, vb.pp("input"))?,
+            pawn_file: PawnFiles::new(vb.clone(), config)?,
             square: vb.get_with_hints(
                 (SQUARES, config.width),
                 "square",
@@ -364,6 +370,9 @@ impl Net {
     fn encode(&self, position: &Tensor) -> Result<Tensor> {
         let position = position.to_dtype(self.input.weight().dtype())?;
         let mut x = self.input.forward(&position)?.broadcast_add(&self.square)?;
+        if let Some(pawns) = &self.pawn_file {
+            x = pawns.add(&x, &position)?;
+        }
         let mut attention_bias = None;
         for layer in &self.layers {
             if let Some(smolgen) = &layer.smolgen {
