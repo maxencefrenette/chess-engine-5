@@ -109,14 +109,31 @@ impl Targets {
 }
 
 pub struct Head {
+    query: Option<Linear>,
     hidden: Linear,
     logits: Linear,
     afterstate: Option<Linear>,
 }
 
 impl Head {
-    pub fn new(vb: VarBuilder, width: usize, hidden: usize, predict_value: bool) -> Result<Self> {
+    pub fn new(
+        vb: VarBuilder,
+        width: usize,
+        hidden: usize,
+        predict_value: bool,
+        attend: bool,
+    ) -> Result<Self> {
         Ok(Self {
+            query: attend
+                .then(|| {
+                    vb.get_with_hints(
+                        (width, 2 * width),
+                        "context_query",
+                        candle_nn::Init::Const(0.),
+                    )
+                })
+                .transpose()?
+                .map(|weight| Linear::new(weight, None)),
             afterstate: predict_value
                 .then(|| linear(hidden, 3, vb.pp("afterstate")))
                 .transpose()?,
@@ -126,15 +143,22 @@ impl Head {
     }
     pub fn losses(&self, encoded: &Tensor, target: &Targets) -> Result<(Tensor, Option<Tensor>)> {
         let flat = encoded.flatten(0, 1)?;
-        let context = Tensor::cat(
-            &[
-                &encoded.mean(1)?,
-                &flat.index_select(&target.from, 0)?,
-                &flat.index_select(&target.to, 0)?,
-                &target.promo,
-            ],
-            1,
-        )?;
+        let from = flat.index_select(&target.from, 0)?;
+        let to = flat.index_select(&target.to, 0)?;
+        let pooled = match &self.query {
+            Some(query) => {
+                let q = query
+                    .forward(&Tensor::cat(&[&from, &to], 1)?)?
+                    .unsqueeze(2)?;
+                let scores = encoded
+                    .matmul(&q)?
+                    .affine((encoded.dim(2)? as f64).sqrt().recip(), 0.)?;
+                let weights = candle_nn::ops::softmax(&scores, 1)?;
+                encoded.broadcast_mul(&weights)?.sum(1)?
+            }
+            None => encoded.mean(1)?,
+        };
+        let context = Tensor::cat(&[&pooled, &from, &to, &target.promo], 1)?;
         let features = self.hidden.forward(&context)?.relu()?;
         let value = match &self.afterstate {
             Some(h) => Some(
@@ -202,21 +226,24 @@ mod tests {
     #[test]
     fn replies_train_the_parent_features_and_ignore_missing_rows() -> Result<()> {
         let device = &Device::Cpu;
-        let head = Head::new(
-            VarBuilder::from_varmap(&VarMap::new(), DType::F32, device),
-            8,
-            8,
-            true,
-        )?;
+        let params = VarMap::new();
+        let vb = VarBuilder::from_varmap(&params, DType::F32, device);
+        // Keep every ReLU active when testing gradients through the query.
+        vb.pp("hidden")
+            .get_with_hints(8, "bias", candle_nn::Init::Const(8.))?;
+        let head = Head::new(vb, 8, 8, true, true)?;
         let reply = Reply {
             wdl: [0., 1., 0.],
             played: 12 | (28 << 6),
             moves: vec![(52 | (36 << 6), 9), (51 | (35 << 6), 1)],
         };
         let batch = Targets::batch([Some(&reply), None].into_iter(), device)?.unwrap();
-        let features = Var::randn(0f32, 1., (2, 64, 8), device)?;
+        let features = Var::rand(0f32, 1., (2, 64, 8), device)?;
         let (policy, value) = head.losses(&features, &batch)?;
         let grads = (policy + value.unwrap())?.backward()?;
+        let query = head.query.as_ref().unwrap().weight();
+        let query_gradient = grads.get(query).unwrap();
+        assert!(query_gradient.abs()?.sum_all()?.to_scalar::<f32>()? > 0.);
         let grad = grads.get(&features).unwrap();
         assert!(grad.get(0)?.abs()?.sum_all()?.to_scalar::<f32>()? > 0.);
         assert_eq!(grad.get(1)?.abs()?.sum_all()?.to_scalar::<f32>()?, 0.);

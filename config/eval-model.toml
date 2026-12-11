@@ -1,4 +1,4 @@
-baseline_dir = "/data/chess/chess-engine-5/models/sparsity-2026.12.09.8yvZIW/sparse-pawn-file-patterns/width-16"
+baseline_dir = "/data/chess/chess-engine-5/models/day-2026.12.10.uS8jHV/attend-from-the-played-move/move query"
 opening_book = "UHO_Lichess_4560_v1.epd"
 device = "cuda"
 batch = 256

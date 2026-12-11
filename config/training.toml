@@ -3,6 +3,7 @@ device = "cuda"
 batch_size = 128
 square_policy_weight = 0.08
 reply_hidden = 128
+reply_attention = true
 reply_weight = 0.15
 afterstate_weight = 0.35
 seed = 20261203
@@ -12,13 +13,13 @@ value_loss_weight = 0.6
 
 # Sources are interleaved during training. The last supplies the held-out games.
 [[sources]]
-dataset = "/data/chess/chess-engine-5/models/overnight-2026.12.08.2LD7Kr/refresh-after-wider-reply-decoder/data/v4/1796807350817151184-2502563/source-0-400-visits"
-num_positions = 423700
+dataset = "/data/chess/chess-engine-5/models/day-2026.12.10.uS8jHV/refresh/data/v4/1796918865468687224-2959155/source-0-400-visits"
+num_positions = 423000
 epochs = 20.0
 
 [[sources]]
-dataset = "/data/chess/chess-engine-5/models/overnight-2026.12.08.2LD7Kr/refresh-after-wider-reply-decoder/data/v4/1796807350817151184-2502563/source-1-800-visits"
-num_positions = 423700
+dataset = "/data/chess/chess-engine-5/models/day-2026.12.10.uS8jHV/refresh/data/v4/1796918865468687224-2959155/source-1-800-visits"
+num_positions = 423000
 epochs = 20.0
 
 [optimizer]

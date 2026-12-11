@@ -156,6 +156,7 @@ pub fn run(config: Config, device: &Device) -> Result<()> {
                 model.width,
                 config.reply_hidden.get(),
                 config.afterstate_weight > 0.,
+                config.reply_attention,
             )
         })
         .transpose()?;
