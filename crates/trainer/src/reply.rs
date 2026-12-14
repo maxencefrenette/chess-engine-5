@@ -9,10 +9,7 @@ pub struct Reply {
     moves: Vec<(u16, u16)>,
 }
 
-pub fn targets(
-    selected: &[chess_data::Row],
-    perspective: chess_network::perspective::Perspective,
-) -> Vec<Option<Reply>> {
+pub fn targets(selected: &[chess_data::Row]) -> Vec<Option<Reply>> {
     // Use only selected rows, so every policy we train on incurred its generation charge.
     let lookup: HashMap<_, _> = selected
         .iter()
@@ -23,7 +20,7 @@ pub fn targets(
         .map(|r| {
             let next = r.position.ply.checked_add(1)?;
             // Move coordinates use the parent board's frame. WDL is from the child's side to move.
-            let mask = perspective.move_mask(!r.position.ply.is_multiple_of(2));
+            let mask = chess_network::perspective::move_mask(!r.position.ply.is_multiple_of(2));
             let child = lookup.get(&(r.game_id, next))?;
             Some(Reply {
                 wdl: child.root_wdl(),
@@ -109,31 +106,23 @@ impl Targets {
 }
 
 pub struct Head {
-    query: Option<Linear>,
+    query: Linear,
     hidden: Linear,
     logits: Linear,
     afterstate: Option<Linear>,
 }
 
 impl Head {
-    pub fn new(
-        vb: VarBuilder,
-        width: usize,
-        hidden: usize,
-        predict_value: bool,
-        attend: bool,
-    ) -> Result<Self> {
+    pub fn new(vb: VarBuilder, width: usize, hidden: usize, predict_value: bool) -> Result<Self> {
         Ok(Self {
-            query: attend
-                .then(|| {
-                    vb.get_with_hints(
-                        (width, 2 * width),
-                        "context_query",
-                        candle_nn::Init::Const(0.),
-                    )
-                })
-                .transpose()?
-                .map(|weight| Linear::new(weight, None)),
+            query: Linear::new(
+                vb.get_with_hints(
+                    (width, 2 * width),
+                    "context_query",
+                    candle_nn::Init::Const(0.),
+                )?,
+                None,
+            ),
             afterstate: predict_value
                 .then(|| linear(hidden, 3, vb.pp("afterstate")))
                 .transpose()?,
@@ -145,19 +134,15 @@ impl Head {
         let flat = encoded.flatten(0, 1)?;
         let from = flat.index_select(&target.from, 0)?;
         let to = flat.index_select(&target.to, 0)?;
-        let pooled = match &self.query {
-            Some(query) => {
-                let q = query
-                    .forward(&Tensor::cat(&[&from, &to], 1)?)?
-                    .unsqueeze(2)?;
-                let scores = encoded
-                    .matmul(&q)?
-                    .affine((encoded.dim(2)? as f64).sqrt().recip(), 0.)?;
-                let weights = candle_nn::ops::softmax(&scores, 1)?;
-                encoded.broadcast_mul(&weights)?.sum(1)?
-            }
-            None => encoded.mean(1)?,
-        };
+        let q = self
+            .query
+            .forward(&Tensor::cat(&[&from, &to], 1)?)?
+            .unsqueeze(2)?;
+        let scores = encoded
+            .matmul(&q)?
+            .affine((encoded.dim(2)? as f64).sqrt().recip(), 0.)?;
+        let weights = candle_nn::ops::softmax(&scores, 1)?;
+        let pooled = encoded.broadcast_mul(&weights)?.sum(1)?;
         let context = Tensor::cat(&[&pooled, &from, &to, &target.promo], 1)?;
         let features = self.hidden.forward(&context)?.relu()?;
         let value = match &self.afterstate {
@@ -211,7 +196,7 @@ mod tests {
                 .unwrap(),
             })
             .collect();
-        let replies = targets(&rows, chess_network::perspective::Perspective::SideToMove);
+        let replies = targets(&rows);
         let white = replies[0].as_ref().unwrap();
         let black = replies[1].as_ref().unwrap();
         assert_eq!(white.wdl, [0., 0.5, 0.5]);
@@ -231,7 +216,7 @@ mod tests {
         // Keep every ReLU active when testing gradients through the query.
         vb.pp("hidden")
             .get_with_hints(8, "bias", candle_nn::Init::Const(8.))?;
-        let head = Head::new(vb, 8, 8, true, true)?;
+        let head = Head::new(vb, 8, 8, true)?;
         let reply = Reply {
             wdl: [0., 1., 0.],
             played: 12 | (28 << 6),
@@ -241,7 +226,7 @@ mod tests {
         let features = Var::rand(0f32, 1., (2, 64, 8), device)?;
         let (policy, value) = head.losses(&features, &batch)?;
         let grads = (policy + value.unwrap())?.backward()?;
-        let query = head.query.as_ref().unwrap().weight();
+        let query = head.query.weight();
         let query_gradient = grads.get(query).unwrap();
         assert!(query_gradient.abs()?.sum_all()?.to_scalar::<f32>()? > 0.);
         let grad = grads.get(&features).unwrap();

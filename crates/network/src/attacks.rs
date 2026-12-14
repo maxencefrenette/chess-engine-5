@@ -38,7 +38,7 @@ fn shift(pieces: u64, file: i8, rank: i8) -> u64 {
     }
 }
 
-pub(crate) fn features(board: &Board, black: bool) -> [u64; 14] {
+pub(crate) fn features(board: &Board) -> [u64; 14] {
     let mut pieces = [0u64; 16];
     for (byte, &pair) in board.packed().iter().enumerate() {
         pieces[usize::from(pair & 15)] |= 1u64 << (2 * byte);
@@ -46,7 +46,7 @@ pub(crate) fn features(board: &Board, black: bool) -> [u64; 14] {
     }
     let empty = pieces[0];
     let mut planes = [0; 14];
-    for (color, black) in [black, !black].into_iter().enumerate() {
+    for (color, black) in [false, true].into_iter().enumerate() {
         let side = if black { 6 } else { 0 };
         let [pawn, knight, bishop, rook, queen, king] =
             std::array::from_fn(|i| pieces[side + 1 + i]);
@@ -99,21 +99,19 @@ pub(crate) fn features(board: &Board, black: bool) -> [u64; 14] {
 mod tests {
     use super::*;
 
-    fn maps(board: &Board, black: bool) -> [u64; 2] {
-        let planes = features(board, black);
+    fn maps(board: &Board) -> [u64; 2] {
+        let planes = features(board);
         [planes[0], planes[1]]
     }
     #[test]
     fn overlapping_attacks_retain_their_piece_types() {
         let b = board(&[(8, 1), (0, 3), (63, 10)]);
-        let m = features(&b, false);
+        let m = features(&b);
         assert_ne!(m[2] & (1 << 17), 0);
         assert_ne!(m[4] & (1 << 9), 0);
         assert_ne!(m[11] & (1 << 55), 0);
         assert_eq!(m[0], m[2] | m[4]);
         assert_eq!(m[1], m[11]);
-        let exchanged = features(&b, true);
-        assert_eq!(exchanged[2..8], m[8..14]);
     }
 
     fn board(pieces: &[(usize, u8)]) -> Board {
@@ -127,21 +125,20 @@ mod tests {
         s.iter().fold(0, |mask, &sq| mask | 1u64 << sq)
     }
     #[test]
-    fn pawns_and_knights_respect_edges_and_side_to_move() {
+    fn pawns_and_knights_respect_edges_and_color() {
         let b = board(&[(8, 1), (63, 8)]);
         let expected = [squares(&[17]), squares(&[46, 53])];
-        assert_eq!(maps(&b, false), expected);
-        assert_eq!(maps(&b, true), [expected[1], expected[0]]);
-        assert_eq!(maps(&board(&[(55, 7)]), false)[1], squares(&[46]));
+        assert_eq!(maps(&b), expected);
+        assert_eq!(maps(&board(&[(55, 7)]))[1], squares(&[46]));
     }
     #[test]
     fn sliders_defend_friendly_blockers_and_stop_at_either_color() {
         let b = board(&[(0, 4), (16, 1), (3, 7)]);
-        assert_eq!(maps(&b, false)[0], squares(&[1, 2, 3, 8, 16, 25]));
+        assert_eq!(maps(&b)[0], squares(&[1, 2, 3, 8, 16, 25]));
     }
     #[test]
     fn pinned_piece_still_attacks() {
         let b = board(&[(4, 6), (12, 2), (60, 10)]);
-        assert_ne!(maps(&b, false)[0] & (1 << 29), 0);
+        assert_ne!(maps(&b)[0] & (1 << 29), 0);
     }
 }

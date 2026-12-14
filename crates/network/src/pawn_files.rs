@@ -2,18 +2,11 @@ use crate::{AttackMaps, ModelConfig, SQUARES};
 use candle_core::{DType, Result, Tensor};
 use candle_nn::{Init, Linear, Module, VarBuilder, linear_no_bias};
 
-#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
-#[serde(untagged, deny_unknown_fields)]
-pub enum InputEncoding {
-    Maps(AttackMaps),
-    PawnFiles { maps: AttackMaps, pawn_width: usize },
-}
-impl InputEncoding {
-    pub(crate) fn maps(self) -> AttackMaps {
-        match self {
-            Self::Maps(m) | Self::PawnFiles { maps: m, .. } => m,
-        }
-    }
+#[chess_config::toml_config]
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+pub struct InputEncoding {
+    pub maps: AttackMaps,
+    pub pawn_width: usize,
 }
 
 pub(super) struct PawnFiles {
@@ -25,9 +18,7 @@ pub(super) struct PawnFiles {
 }
 impl PawnFiles {
     pub(super) fn new(vb: VarBuilder, config: ModelConfig) -> Result<Option<Self>> {
-        let InputEncoding::PawnFiles { pawn_width, .. } = config.encoding else {
-            return Ok(None);
-        };
+        let pawn_width = config.encoding.pawn_width;
         if pawn_width == 0 {
             return Ok(None);
         }

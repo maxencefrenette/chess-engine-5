@@ -10,23 +10,21 @@ use chess_data::{discover_shards, read_shard};
 use rand::{SeedableRng, seq::SliceRandom};
 use rand_chacha::ChaCha8Rng;
 
-use chess_network::ModelConfig;
+use chess_network::perspective;
 
 pub struct Row {
     pub(crate) board: chess_encoding::Board,
-    pub(crate) black: bool,
     pub(crate) moves: Vec<(u16, u16)>,
     pub(crate) reply: Option<crate::reply::Reply>,
     pub(crate) total_visits: f32,
     pub value: [f32; 3],
-    pub(crate) use_value: bool,
 }
 
 pub struct Dataset {
     pub train: Vec<Row>,
     pub test: Vec<Row>,
     pub target_seconds: f64,
-    pub value_labels_per_game: Vec<usize>,
+    pub train_games: usize,
     pub test_ids: Vec<u64>,
     pub estimated_generation_seconds: f64,
 }
@@ -112,7 +110,6 @@ fn load(
     retain_holdout: bool,
 ) -> Result<Dataset> {
     let seed = config.seed;
-    let value_sample_rate = config.value_sample_rate;
     let root_fraction = config.root_wdl_fraction as f32;
     let mut rows = Vec::new();
     for shard in shards {
@@ -139,25 +136,11 @@ fn load(
         .into_iter()
         .partition(|row| test_ids.binary_search(&row.game_id).is_ok());
     let train = sample_positions(train, train_positions, seed, config.game_length_exponent);
-    let mut by_game = BTreeMap::<_, Vec<_>>::new();
-    for (index, row) in train.iter().enumerate() {
-        by_game.entry(row.game_id).or_default().push(index);
-    }
-    let mut mask = vec![false; train.len()];
-    let mut rng = ChaCha8Rng::seed_from_u64(seed);
-    let mut value_labels_per_game = Vec::with_capacity(by_game.len());
-    for (&game, indices) in &mut by_game {
-        let count = ((indices.len() as f64 * value_sample_rate).round() as usize).max(1);
-        if count < indices.len() {
-            rng.set_stream(game);
-            rng.set_word_pos(0);
-            indices.shuffle(&mut rng);
-        }
-        for &index in &indices[..count] {
-            mask[index] = true;
-        }
-        value_labels_per_game.push(count);
-    }
+    let train_games = train
+        .iter()
+        .map(|row| row.game_id)
+        .collect::<BTreeSet<_>>()
+        .len();
     let estimated_generation_seconds = train
         .iter()
         .map(|row| u128::from(row.generation_ns_per_position))
@@ -165,7 +148,7 @@ fn load(
         / 1e9;
     let started = std::time::Instant::now();
     let replies = if config.reply_weight > 0. || config.afterstate_weight > 0. {
-        crate::reply::targets(&train, config.model.perspective)
+        crate::reply::targets(&train)
     } else {
         (0..train.len()).map(|_| None).collect()
     };
@@ -174,51 +157,39 @@ fn load(
         target_seconds,
         train: train
             .into_iter()
-            .zip(mask)
             .zip(replies)
-            .map(|((row, use_value), reply)| {
-                let mut encoded = encode_row(row, root_fraction, use_value, config.model)?;
-                encoded.reply = reply;
-                Ok(encoded)
-            })
-            .collect::<Result<_>>()?,
+            .map(|(row, reply)| encode_row(row, root_fraction, reply))
+            .collect(),
         test: test
             .into_iter()
             .filter(|_| retain_holdout)
-            .map(|row| encode_row(row, root_fraction, true, config.model))
-            .collect::<Result<_>>()?,
-        value_labels_per_game,
+            .map(|row| encode_row(row, root_fraction, None))
+            .collect(),
+        train_games,
         test_ids,
         estimated_generation_seconds,
     })
 }
 
-fn encode_row(
-    row: chess_data::Row,
-    root_fraction: f32,
-    use_value: bool,
-    model: ModelConfig,
-) -> Result<Row> {
+fn encode_row(row: chess_data::Row, root_fraction: f32, reply: Option<crate::reply::Reply>) -> Row {
     let root = row.position.root_wdl();
     let mut outcome = [0.; 3];
     outcome[(row.value + 1) as usize] = 1.;
     let black_to_move = !row.position.ply.is_multiple_of(2);
     let (snapshot, mut moves) = row.position.into_board_and_policy();
-    let (board, black, mask) = model.perspective.orient(snapshot, black_to_move);
+    let (board, mask) = perspective::orient(snapshot, black_to_move);
     if mask != 0 {
         for (mv, _) in &mut moves {
             *mv ^= mask;
         }
     }
-    Ok(Row {
+    Row {
         board,
-        black,
-        reply: None,
+        reply,
         total_visits: moves.iter().map(|&(_, visits)| f32::from(visits)).sum(),
         moves,
         value: std::array::from_fn(|i| (1. - root_fraction) * outcome[i] + root_fraction * root[i]),
-        use_value,
-    })
+    }
 }
 
 #[cfg(test)]
@@ -284,7 +255,7 @@ mod tests {
     }
 
     #[test]
-    fn both_splits_mix_root_wdl_and_only_training_masks_values() -> Result<()> {
+    fn both_splits_mix_root_wdl_with_the_outcome() -> Result<()> {
         use chess_config::TomlConfig;
         let dir = tempfile::tempdir()?;
         let positions = [0, 1, 2, 3].map(|ply| position(ply, 0.25, 0.5));
@@ -295,7 +266,6 @@ mod tests {
             42,
         )?;
         let mut config = crate::config::Config::from_repo_file("training.toml")?;
-        config.value_sample_rate = 0.5;
         config.reply_weight = 0.;
         let outcome = [0., 1., 0.];
         let shards = discover_shards(dir.path())?;
@@ -307,14 +277,9 @@ mod tests {
         ] {
             config.root_wdl_fraction = fraction;
             let data = load(&shards, &config, 12, true)?;
-            assert_eq!(data.value_labels_per_game, [2, 2, 2]);
-            assert_eq!(data.train.iter().filter(|row| row.use_value).count(), 6);
+            assert_eq!(data.train.len(), 12);
             assert_eq!(data.test.len(), 4);
-            assert!(
-                data.test
-                    .iter()
-                    .all(|row| row.use_value && row.value == target)
-            );
+            assert!(data.test.iter().all(|row| row.value == target));
             assert!(data.train.iter().all(|row| row.value == target));
         }
         Ok(())

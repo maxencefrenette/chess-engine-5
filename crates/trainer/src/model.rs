@@ -18,7 +18,6 @@ pub struct Losses {
     pub objective: Tensor,
     pub policy: Tensor,
     pub wdl: Tensor,
-    pub value_count: usize,
 }
 
 impl TrainingModel {
@@ -41,7 +40,6 @@ impl TrainingModel {
                     model.width,
                     config.reply_hidden.get(),
                     config.afterstate_weight > 0.,
-                    config.reply_attention,
                 )
             })
             .transpose()?;
@@ -95,7 +93,6 @@ impl TrainingModel {
             objective,
             policy,
             wdl: value,
-            value_count: batch.value_count,
         })
     }
 }
@@ -111,15 +108,7 @@ pub fn playing_losses(logits: (Tensor, Tensor), batch: &Batch) -> candle_core::R
     let (policy, wdl) = logits;
     let log_probs = log_softmax(&(&policy + &batch.mask)?, 1)?;
     let policy = (&log_probs * &batch.policy)?.sum(1)?.neg()?.mean_all()?;
-    let value = if let Some(targets) = &batch.value {
-        let wdl = match &batch.value_indices {
-            Some(indices) => wdl.index_select(indices, 0)?,
-            None => wdl,
-        };
-        soft_value_loss(&wdl, targets)?
-    } else {
-        Tensor::zeros((), policy.dtype(), policy.device())?
-    };
+    let value = soft_value_loss(&wdl, &batch.value)?;
     Ok([policy, value])
 }
 
@@ -170,7 +159,7 @@ mod tests {
             boards.push(board);
         }
         Ok(PolicyInputs::from_boards(
-            boards.iter().map(|board| (board, false)),
+            boards.iter(),
             boards
                 .iter()
                 .map(|_| [4u16 | (3 << 6), 4 | (5 << 6)].into_iter()),

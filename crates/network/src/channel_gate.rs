@@ -4,7 +4,6 @@ use candle_nn::{Init, Linear, Module, VarBuilder, linear};
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 pub enum GateConfig {
-    Enabled { width: std::num::NonZeroUsize },
     Affine { width: std::num::NonZeroUsize },
     Disabled {},
 }
@@ -12,20 +11,16 @@ pub enum GateConfig {
 pub(super) struct ChannelGate {
     hidden: Linear,
     output: Linear,
-    shift: Option<Linear>,
+    shift: Linear,
 }
 
 impl ChannelGate {
-    pub(super) fn new(vb: VarBuilder, width: usize, hidden: usize, affine: bool) -> Result<Self> {
+    pub(super) fn new(vb: VarBuilder, width: usize, hidden: usize) -> Result<Self> {
         Ok(Self {
-            shift: if affine {
-                Some(Linear::new(
-                    vb.get_with_hints((width, hidden), "shift", Init::Const(0.))?,
-                    None,
-                ))
-            } else {
-                None
-            },
+            shift: Linear::new(
+                vb.get_with_hints((width, hidden), "shift", Init::Const(0.))?,
+                None,
+            ),
             hidden: linear(width, hidden, vb.pp("hidden"))?,
             output: Linear::new(
                 vb.get_with_hints((width, hidden), "output", Init::Const(0.))?,
@@ -39,10 +34,7 @@ impl ChannelGate {
         let context = self.hidden.forward(&pooled)?.relu()?;
         let gate = self.output.forward(&context)?.tanh()?.affine(1., 1.)?;
         let scaled = x.broadcast_mul(&gate.unsqueeze(1)?)?;
-        match &self.shift {
-            Some(shift) => scaled.broadcast_add(&shift.forward(&context)?.unsqueeze(1)?),
-            None => Ok(scaled),
-        }
+        scaled.broadcast_add(&self.shift.forward(&context)?.unsqueeze(1)?)
     }
 }
 
@@ -58,20 +50,13 @@ mod tests {
         let x = Tensor::new(&[[[1f32, 3.], [3., 1.]], [[2., 4.], [4., 2.]]], device)?;
         let original = x.to_vec3::<f32>()?;
         let vb = VarBuilder::from_varmap(&VarMap::new(), DType::F32, device);
-        for affine in [false, true] {
-            assert_eq!(
-                ChannelGate::new(vb.clone(), 2, 1, affine)?
-                    .forward(&x)?
-                    .to_vec3::<f32>()?,
-                original
-            );
-        }
+        assert_eq!(
+            ChannelGate::new(vb, 2, 1)?.forward(&x)?.to_vec3::<f32>()?,
+            original
+        );
 
         let gate = ChannelGate {
-            shift: Some(Linear::new(
-                Tensor::new(&[[0.25f32], [-0.25]], device)?,
-                None,
-            )),
+            shift: Linear::new(Tensor::new(&[[0.25f32], [-0.25]], device)?, None),
             hidden: Linear::new(Tensor::new(&[[1f32, 0.]], device)?, None),
             output: Linear::new(Tensor::new(&[[0.5f32], [-0.5]], device)?, None),
         };

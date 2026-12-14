@@ -46,10 +46,9 @@ fn compile(
         .map_err(|e| candle_core::Error::Msg(e.clone()))
 }
 
-fn pack(board: &chess_encoding::Board, black: bool, row: &mut [u8]) {
+fn pack(board: &chess_encoding::Board, row: &mut [u8]) {
     row[..32].copy_from_slice(board.packed());
     row[32..].copy_from_slice(&[
-        u8::from(black),
         board.castling(),
         board.ep_square(),
         board.halfmove_clock(),
@@ -58,14 +57,14 @@ fn pack(board: &chess_encoding::Board, black: bool, row: &mut [u8]) {
 }
 
 pub(crate) fn board_tensor<'a>(
-    boards: impl ExactSizeIterator<Item = (&'a chess_encoding::Board, bool)>,
+    boards: impl ExactSizeIterator<Item = &'a chess_encoding::Board>,
     maps: crate::AttackMaps,
     device: &Device,
 ) -> Result<Tensor> {
     let size = boards.len();
     let mut bytes = vec![0; size * PACKED];
-    for ((board, black), row) in boards.zip(bytes.chunks_exact_mut(PACKED)) {
-        pack(board, black, row);
+    for (board, row) in boards.zip(bytes.chunks_exact_mut(PACKED)) {
+        pack(board, row);
     }
     Tensor::from_vec(bytes, (size, PACKED), device)?.apply_op1_no_bwd(&Encode(maps))
 }
@@ -138,8 +137,8 @@ impl Inference {
         let mut boards = vec![0u8; batch * PACKED];
         let mut packed_moves = vec![0u8; batch * width * 2];
         for (i, ((board, black), moves)) in positions.zip(moves).enumerate() {
-            let (board, black, mask) = net.config.perspective.orient(board, black);
-            pack(&board, black, &mut boards[i * PACKED..(i + 1) * PACKED]);
+            let (board, mask) = crate::perspective::orient(board, black);
+            pack(&board, &mut boards[i * PACKED..(i + 1) * PACKED]);
             for (j, mv) in moves.enumerate() {
                 let offset = 2 * (i * width + j);
                 packed_moves[offset..offset + 2].copy_from_slice(&(mv ^ mask).to_le_bytes());
@@ -210,7 +209,7 @@ impl Entry {
 }
 
 fn forward(net: &Net, inputs: &[Tensor; 2]) -> Result<(Tensor, Tensor)> {
-    let positions = inputs[0].apply_op1_no_bwd(&Encode(net.config.encoding.maps()))?;
+    let positions = inputs[0].apply_op1_no_bwd(&Encode(net.config.encoding.maps))?;
     let moves = inputs[1].apply_op1_no_bwd(&DecodeMoves)?;
     let (indices, promotions, promotes) = (moves.get(0)?, moves.get(1)?, moves.get(2)?);
     let (policy, value) =

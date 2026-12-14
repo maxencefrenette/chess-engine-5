@@ -6,7 +6,7 @@ use chess_network::Net;
 
 use crate::{
     batch::Batch,
-    config::{Config, OptimizerConfig},
+    config::Config,
     data::{self, Result},
     metrics::{Evaluation, Metrics},
     model::{TrainingModel, playing_losses},
@@ -22,7 +22,7 @@ pub fn run(config: Config, device: &Device) -> Result<()> {
     let datasets = data::load_sources(&config)?;
     let plan = TrainingPlan::new(&config, &datasets)?;
     let model = TrainingModel::new(&config, device)?;
-    let OptimizerConfig::Adamw(adamw) = &config.optimizer;
+    let adamw = &config.optimizer;
     let mut optimizer = PackedAdamW::new(model.trainable_parameters(), adamw.into())?;
 
     device.synchronize()?;

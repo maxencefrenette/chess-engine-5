@@ -12,7 +12,7 @@ pub struct PolicyInputs {
 
 impl PolicyInputs {
     pub fn from_boards<'a>(
-        boards: impl ExactSizeIterator<Item = (&'a Board, bool)>,
+        boards: impl ExactSizeIterator<Item = &'a Board>,
         moves: impl ExactSizeIterator<Item = impl ExactSizeIterator<Item = u16>> + Clone,
         model: crate::ModelConfig,
         device: &Device,
@@ -24,12 +24,12 @@ impl PolicyInputs {
         #[cfg(feature = "cuda")]
         if device.is_cuda() {
             let positions =
-                crate::inference::cuda::board_tensor(boards, model.encoding.maps(), device)?;
+                crate::inference::cuda::board_tensor(boards, model.encoding.maps, device)?;
             return Self::from_tensor(positions, moves);
         }
         let mut features = Vec::with_capacity(size * SQUARES * model.input_channels());
-        for (board, black) in boards {
-            encode_position(&mut features, board, black, model.encoding.maps());
+        for board in boards {
+            encode_position(&mut features, board, model.encoding.maps);
         }
         Self::from_tensor(
             Tensor::from_vec(features, (size, SQUARES, model.input_channels()), device)?,
@@ -85,24 +85,19 @@ impl PolicyInputs {
     }
 }
 
-/// Append 64 square tokens from the v1 packed-board representation.
-pub fn encode_position(
-    output: &mut Vec<f32>,
-    snapshot: &Board,
-    black_to_move: bool,
-    attack_maps: AttackMaps,
-) {
+/// Append 64 square tokens from a board oriented to the side to move.
+pub fn encode_position(output: &mut Vec<f32>, snapshot: &Board, attack_maps: AttackMaps) {
     let channels = attack_maps.channels();
     let masks = if channels == 0 {
         [0; 14]
     } else {
-        attacks::features(snapshot, black_to_move)
+        attacks::features(snapshot)
     };
     for square in 0..SQUARES {
         let piece = snapshot.piece(square);
         let mut token = [0.; INPUTS];
         token[piece as usize] = 1.;
-        token[13] = f32::from(black_to_move);
+        // Channel 13 stays zero because the moving side is always White.
         for bit in 0..4 {
             token[14 + bit] = f32::from((snapshot.castling() >> bit) & 1);
         }

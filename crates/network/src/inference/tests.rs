@@ -22,7 +22,7 @@ fn cuda_replays_match_eager_with_changing_inputs() -> Result<(), Box<dyn std::er
         env!("CARGO_MANIFEST_DIR"),
         "/../../config/eval-model.toml"
     ))?)?;
-    let mut model = InferenceModel::load(
+    let model = InferenceModel::load(
         Path::new(config["baseline_dir"].as_str().unwrap()),
         DeviceConfig::Cuda,
     )?;
@@ -44,11 +44,6 @@ fn cuda_replays_match_eager_with_changing_inputs() -> Result<(), Box<dyn std::er
     .into_iter()
     .enumerate()
     {
-        model.net.config.perspective = if iteration % 2 == 0 {
-            crate::perspective::Perspective::SideToMove
-        } else {
-            crate::perspective::Perspective::Absolute
-        };
         let moves: Vec<Vec<u16>> = (0..size)
             .map(|i| {
                 (0..width.saturating_sub(i % 3).max(1))
@@ -63,16 +58,15 @@ fn cuda_replays_match_eager_with_changing_inputs() -> Result<(), Box<dyn std::er
         let mut features = Vec::new();
         let mut network_moves = moves.clone();
         for (i, row) in network_moves.iter_mut().enumerate() {
-            let (mut b, mut black) = board(i + iteration);
-            let mask = model.net.config.perspective.move_mask(black);
+            let (mut b, black) = board(i + iteration);
+            let mask = crate::perspective::move_mask(black);
             if mask != 0 {
                 b = b.flipped();
-                black = false;
                 for mv in row {
                     *mv ^= mask;
                 }
             }
-            crate::encode_position(&mut features, &b, black, model.net.config.encoding.maps());
+            crate::encode_position(&mut features, &b, model.net.config.encoding.maps);
         }
         let unpadded = PolicyInputs::from_tensor(
             candle_core::Tensor::from_vec(

@@ -1,10 +1,9 @@
-use crate::{GateConfig, INPUTS, InputEncoding, perspective, value::ValueConfig};
+use crate::{GateConfig, INPUTS, InputEncoding, value::ValueConfig};
 use candle_core::Result;
 
 #[chess_config::toml_config]
 #[derive(Clone, Copy, Debug, serde::Serialize)]
 pub struct ModelConfig {
-    pub perspective: perspective::Perspective,
     pub encoding: InputEncoding,
     pub inference_precision: InferencePrecision,
     pub width: usize,
@@ -60,7 +59,7 @@ impl SmolgenConfig {
 
 impl ModelConfig {
     pub fn input_channels(self) -> usize {
-        INPUTS + self.encoding.maps().channels()
+        INPUTS + self.encoding.maps.channels()
     }
 
     pub(crate) fn validate(self) -> Result<()> {

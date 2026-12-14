@@ -2,9 +2,9 @@ use crate::{AttackMaps, INPUTS, SQUARES};
 use candle_core::cuda_backend::cudarc::driver::{LaunchConfig, PushKernelArg};
 use candle_core::{CpuStorage, CudaStorage, CustomOp1, Layout, Result, Shape};
 
-pub(super) const PACKED: usize = 37;
+pub(super) const PACKED: usize = 36;
 // Keep the CUDA kernel's indexing in sync with the board encoding.
-const _: () = assert!(INPUTS == 21 && SQUARES == 64 && PACKED == 37);
+const _: () = assert!(INPUTS == 21 && SQUARES == 64 && PACKED == 36);
 pub(super) struct Encode(pub(super) AttackMaps);
 
 impl CustomOp1 for Encode {
@@ -147,16 +147,10 @@ mod tests {
                     (i % 4 + 1) as u8,
                 )
                 .unwrap();
-                let black = i % 2 == 1;
-                packed.extend(snapshot.packed());
-                packed.extend([
-                    u8::from(black),
-                    snapshot.castling(),
-                    snapshot.ep_square(),
-                    snapshot.halfmove_clock(),
-                    snapshot.repetitions(),
-                ]);
-                crate::encode_position(&mut expected, &snapshot, black, attacks);
+                let mut row = [0; PACKED];
+                super::super::pack(&snapshot, &mut row);
+                packed.extend_from_slice(&row);
+                crate::encode_position(&mut expected, &snapshot, attacks);
             }
             let actual = Tensor::from_vec(packed, (256, PACKED), &Device::new_cuda(0)?)?
                 .apply_op1_no_bwd(&Encode(attacks))?

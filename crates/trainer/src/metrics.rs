@@ -12,23 +12,21 @@ const METRICS_INTERVAL: usize = 10;
 #[derive(Default)]
 struct LossTotals {
     positions: usize,
-    values: usize,
     policy_sum: f64,
     wdl_sum: f64,
 }
 
 impl LossTotals {
-    fn add(&mut self, policy: f64, wdl: f64, positions: usize, values: usize) {
+    fn add(&mut self, policy: f64, wdl: f64, positions: usize) {
         self.positions += positions;
-        self.values += values;
         self.policy_sum += policy * positions as f64;
-        self.wdl_sum += wdl * values as f64;
+        self.wdl_sum += wdl * positions as f64;
     }
 
     fn means(&self) -> [f64; 2] {
         [
             self.policy_sum / self.positions as f64,
-            self.wdl_sum / self.values.max(1) as f64,
+            self.wdl_sum / self.positions as f64,
         ]
     }
 }
@@ -57,9 +55,6 @@ struct DatasetMetrics<'a> {
     training_sources: Vec<SourceMetrics<'a>>,
     train_games: usize,
     train_positions: usize,
-    value_train_positions: usize,
-    value_train_games: usize,
-    value_labels_per_game_p90: usize,
     test_game_ids: &'a [u64],
     test_positions: usize,
 }
@@ -85,7 +80,7 @@ pub struct Metrics<'a> {
     started: Instant,
     setup_seconds: f64,
     positions_seen: usize,
-    samples: Vec<([Tensor; 2], usize, usize)>,
+    samples: Vec<([Tensor; 2], usize)>,
     window_totals: LossTotals,
     epoch_totals: LossTotals,
     csv: String,
@@ -95,11 +90,7 @@ impl<'a> Metrics<'a> {
     pub fn start(config: &'a Config, plan: &TrainingPlan<'a>, setup_started: Instant) -> Self {
         let datasets = plan.datasets;
         let held_out = plan.held_out;
-        let mut value_labels: Vec<_> = datasets
-            .iter()
-            .flat_map(|data| data.value_labels_per_game.iter().copied())
-            .collect();
-        let train_games = value_labels.len();
+        let train_games = datasets.iter().map(|data| data.train_games).sum::<usize>();
         let train_positions = datasets.iter().map(|data| data.train.len()).sum::<usize>();
         let generation_seconds = datasets
             .iter()
@@ -112,13 +103,6 @@ impl<'a> Metrics<'a> {
             held_out.test_ids.len(),
             held_out.test.len()
         );
-        value_labels.sort_unstable();
-        let value_label_count = value_labels.iter().sum::<usize>();
-        let value_p90 = value_labels[(value_labels.len() * 9).div_ceil(10) - 1];
-        println!(
-            "value supervision: {value_label_count} labels across {train_games} games; p90 {value_p90} labels/game"
-        );
-
         let training_sources = config
             .sources
             .iter()
@@ -138,9 +122,6 @@ impl<'a> Metrics<'a> {
                 training_sources,
                 train_games,
                 train_positions,
-                value_train_positions: value_label_count,
-                value_train_games: train_games,
-                value_labels_per_game_p90: value_p90,
                 test_game_ids: &held_out.test_ids,
                 test_positions: held_out.test.len(),
             },
@@ -163,11 +144,8 @@ impl<'a> Metrics<'a> {
         let previous_epoch = self.positions_seen / train_positions;
         self.positions_seen += size;
         let positions_seen = self.positions_seen;
-        self.samples.push((
-            [losses.policy.detach(), losses.wdl.detach()],
-            size,
-            losses.value_count,
-        ));
+        self.samples
+            .push(([losses.policy.detach(), losses.wdl.detach()], size));
         let report_window = step.is_multiple_of(METRICS_INTERVAL) || step == planned_steps;
         let report_epoch =
             positions_seen / train_positions > previous_epoch || step == planned_steps;
@@ -176,14 +154,13 @@ impl<'a> Metrics<'a> {
             let losses: Vec<_> = self
                 .samples
                 .iter()
-                .flat_map(|(losses, _, _)| losses.iter())
+                .flat_map(|(losses, _)| losses.iter())
                 .collect();
             let values = Tensor::stack(&losses, 0)?.to_vec1::<f32>()?;
-            for ((_, positions, labels), loss) in self.samples.drain(..).zip(values.chunks_exact(2))
-            {
+            for ((_, positions), loss) in self.samples.drain(..).zip(values.chunks_exact(2)) {
                 let (policy, wdl) = (f64::from(loss[0]), f64::from(loss[1]));
-                self.epoch_totals.add(policy, wdl, positions, labels);
-                self.window_totals.add(policy, wdl, positions, labels);
+                self.epoch_totals.add(policy, wdl, positions);
+                self.window_totals.add(policy, wdl, positions);
             }
         }
         if report_window {

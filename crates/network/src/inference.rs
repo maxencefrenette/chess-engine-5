@@ -64,14 +64,14 @@ impl InferenceModel {
             return predictions(moves, logits, values);
         }
         let oriented: Vec<_> = positions
-            .map(|(board, black)| self.net.config.perspective.orient(board, black))
+            .map(|(board, black)| crate::perspective::orient(board, black))
             .collect();
         let (policy, wdl) = PolicyInputs::from_boards(
-            oriented.iter().map(|(board, black, _)| (board, *black)),
+            oriented.iter().map(|(board, _)| board),
             moves
                 .clone()
                 .zip(&oriented)
-                .map(|(row, &(_, _, mask))| row.map(move |mv| mv ^ mask)),
+                .map(|(row, &(_, mask))| row.map(move |mv| mv ^ mask)),
             self.net.config,
             &self.device,
         )

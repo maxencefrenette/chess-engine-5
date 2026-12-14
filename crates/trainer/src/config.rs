@@ -8,7 +8,7 @@ pub struct Config {
     pub(crate) output_dir: PathBuf,
     pub device: chess_config::DeviceConfig,
     pub(crate) batch_size: NonZeroUsize,
-    pub(crate) optimizer: OptimizerConfig,
+    pub(crate) optimizer: AdamWConfig,
     #[range(min = 0.0)]
     pub(crate) reply_weight: f64,
     #[range(min = 0.0)]
@@ -16,12 +16,9 @@ pub struct Config {
     #[range(min = 0.0)]
     pub(crate) square_policy_weight: f64,
     pub(crate) reply_hidden: NonZeroUsize,
-    pub(crate) reply_attention: bool,
     #[range(min = 0.0, max = 1.0)]
     pub(crate) game_length_exponent: f64,
     pub(crate) seed: u64,
-    #[range(min_exclusive = 0.0, max = 1.0)]
-    pub(crate) value_sample_rate: f64,
     #[range(min = 0.0, max = 1.0)]
     pub(crate) root_wdl_fraction: f64,
     #[range(min_exclusive = 0.0)]
@@ -37,12 +34,6 @@ pub(crate) struct TrainingSource {
     pub(crate) num_positions: NonZeroUsize,
     #[range(min_exclusive = 0.0)]
     pub(crate) epochs: f64,
-}
-
-#[derive(serde::Deserialize, serde::Serialize)]
-#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
-pub(crate) enum OptimizerConfig {
-    Adamw(AdamWConfig),
 }
 
 #[chess_config::toml_config]

@@ -1,17 +1,17 @@
 __device__ float base_feature(const unsigned char* b, unsigned int s, unsigned int c, unsigned int piece) {
     if (c < 13) return c == piece ? 1.0f : 0.0f;
-    if (c == 13) return (float)b[32];
-    if (c < 18) return (float)((b[33] >> (c - 14)) & 1);
-    if (c == 18) return b[34] == s ? 1.0f : 0.0f;
-    if (c == 19) return __fdiv_rn((float)b[35], 100.0f);
-    return (float)b[36] - 1.0f;
+    if (c == 13) return 0.0f;
+    if (c < 18) return (float)((b[32] >> (c - 14)) & 1);
+    if (c == 18) return b[33] == s ? 1.0f : 0.0f;
+    if (c == 19) return __fdiv_rn((float)b[34], 100.0f);
+    return (float)b[35] - 1.0f;
 }
 
 extern "C" __global__ void encode_boards(const unsigned char* boards, float* out, unsigned int count) {
     unsigned int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= count) return;
     unsigned int square = (i / 21) % 64;
-    const unsigned char* b = boards + (i / (21 * 64)) * 37;
+    const unsigned char* b = boards + (i / (21 * 64)) * 36;
     out[i] = base_feature(b, square, i % 21, (b[square / 2] >> (4 * (square % 2))) & 15);
 }
 
@@ -47,7 +47,7 @@ __device__ unsigned int attacking_pieces(const unsigned char* pieces, int square
 // A block shares the decoded pieces and a 12-bit set of attackers for every square.
 template<unsigned int channels>
 __device__ void encode_attacks(const unsigned char* boards, float* out) {
-    const unsigned char* b = boards + blockIdx.x * 37;
+    const unsigned char* b = boards + blockIdx.x * 36;
     __shared__ unsigned char pieces[64];
     __shared__ unsigned short attacks[64];
     unsigned int t = threadIdx.x;
@@ -59,10 +59,10 @@ __device__ void encode_attacks(const unsigned char* boards, float* out) {
     for (unsigned int i = t; i < 64 * channels; i += blockDim.x) {
         unsigned int s = i / channels, c = i % channels;
         if (c < 21) out[i] = base_feature(b,s,c,pieces[s]);
-        else if (c < 23) out[i] = (attacks[s] & (63u << (6 * (b[32] ^ (c-21))))) != 0;
+        else if (c < 23) out[i] = (attacks[s] & (63u << (6 * (c-21)))) != 0;
         else {
             unsigned int role = (c-23) % 6;
-            unsigned int color = b[32] ^ ((c-23) / 6);
+            unsigned int color = (c-23) / 6;
             out[i] = (attacks[s] >> (6*color + role)) & 1u;
         }
     }

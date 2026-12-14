@@ -5,15 +5,14 @@ use candle_nn::{Init, Linear, Module, VarBuilder, linear};
 
 use crate::ModelConfig;
 
-#[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum ValueConfig {
-    Pooled { hidden: NonZeroUsize },
-    Attention { hidden: NonZeroUsize },
+#[chess_config::toml_config]
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+pub struct ValueConfig {
+    pub hidden: NonZeroUsize,
 }
 
 pub(crate) struct ValueHead {
-    query: Option<Linear>,
+    query: Linear,
     hidden: Linear,
     output: Linear,
 }
@@ -21,13 +20,11 @@ pub(crate) struct ValueHead {
 impl ValueHead {
     pub(crate) fn new(vb: VarBuilder, model: ModelConfig) -> Result<Self> {
         let vb = vb.pp("transformer_value");
-        let (hidden, query) = match model.value {
-            ValueConfig::Pooled { hidden } => (hidden, None),
-            ValueConfig::Attention { hidden } => {
-                let query = vb.get_with_hints((1, model.width), "query", Init::Const(0.))?;
-                (hidden, Some(Linear::new(query, None)))
-            }
-        };
+        let hidden = model.value.hidden;
+        let query = Linear::new(
+            vb.get_with_hints((1, model.width), "query", Init::Const(0.))?,
+            None,
+        );
         let hidden_layer = linear(model.width, hidden.get(), vb.pp("hidden"))?;
         let output = vb.pp("output");
         // Start at uniform WDL probabilities.
@@ -43,13 +40,8 @@ impl ValueHead {
     }
 
     pub(crate) fn logits(&self, encoded: &Tensor) -> Result<Tensor> {
-        let pooled = match &self.query {
-            Some(query) => {
-                let weights = candle_nn::ops::softmax(&query.forward(encoded)?, 1)?;
-                encoded.broadcast_mul(&weights)?.sum(1)?
-            }
-            None => encoded.mean(1)?,
-        };
+        let weights = candle_nn::ops::softmax(&self.query.forward(encoded)?, 1)?;
+        let pooled = encoded.broadcast_mul(&weights)?.sum(1)?;
         self.output.forward(&self.hidden.forward(&pooled)?.relu()?)
     }
 }
@@ -70,15 +62,14 @@ mod tests {
     fn zero_query_matches_mean_pooling_and_receives_a_gradient() -> Result<()> {
         let device = &Device::Cpu;
         let identity = Linear::new(Tensor::new(&[[1f32]], device)?, None);
-        let mut head = ValueHead {
-            query: None,
+        let query = Var::new(&[[0f32]], device)?;
+        let head = ValueHead {
+            query: Linear::new(query.as_tensor().clone(), None),
             hidden: identity.clone(),
             output: identity,
         };
         let squares = Tensor::new(&[[[1f32], [3.]], [[2.], [6.]]], device)?;
-        let mean = head.logits(&squares)?;
-        let query = Var::new(&[[0f32]], device)?;
-        head.query = Some(Linear::new(query.as_tensor().clone(), None));
+        let mean = squares.mean(1)?;
         let attention = head.logits(&squares)?;
         assert_eq!(attention.to_vec2::<f32>()?, mean.to_vec2::<f32>()?);
         let gradients = attention.sum_all()?.backward()?;
