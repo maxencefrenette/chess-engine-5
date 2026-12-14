@@ -127,6 +127,42 @@ fn source_shards<'a>(datasets: impl IntoIterator<Item = &'a Path>) -> Result<Vec
     Ok(sources)
 }
 
+fn sample_positions(
+    mut train: Vec<chess_data::Row>,
+    train_positions: usize,
+    seed: u64,
+    exponent: f64,
+) -> Vec<chess_data::Row> {
+    if train_positions < train.len() {
+        let mut rng = ChaCha8Rng::seed_from_u64(seed);
+        if exponent > 0. {
+            let mut lengths = BTreeMap::new();
+            for row in &train {
+                *lengths.entry(row.game_id).or_insert(0usize) += 1;
+            }
+            // Draw positions without replacement using independent exponential clocks.
+            let mut weighted: Vec<_> = train
+                .into_iter()
+                .map(|row| {
+                    let u: f64 = rand::Rng::random(&mut rng);
+                    let scale = (lengths[&row.game_id] as f64).powf(exponent);
+                    (-(-u).ln_1p() * scale, row)
+                })
+                .collect();
+            weighted.select_nth_unstable_by(train_positions, |a, b| a.0.total_cmp(&b.0));
+            train = weighted
+                .into_iter()
+                .take(train_positions)
+                .map(|(_, row)| row)
+                .collect();
+        } else {
+            train.shuffle(&mut rng);
+            train.truncate(train_positions);
+        }
+    }
+    train
+}
+
 fn load(
     shards: &[PathBuf],
     config: &crate::config::Config,
@@ -157,36 +193,10 @@ fn load(
     let test_games = (games.len() / 10).max(1);
     let mut test_ids = games[..test_games].to_vec();
     test_ids.sort_unstable();
-    let (test, mut train): (Vec<_>, Vec<_>) = rows
+    let (test, train): (Vec<_>, Vec<_>) = rows
         .into_iter()
         .partition(|row| test_ids.binary_search(&row.game_id).is_ok());
-    if train_positions < train.len() {
-        let mut rng = ChaCha8Rng::seed_from_u64(seed);
-        if config.game_length_exponent > 0. {
-            let mut lengths = BTreeMap::new();
-            for row in &train {
-                *lengths.entry(row.game_id).or_insert(0usize) += 1;
-            }
-            // Draw positions without replacement using independent exponential clocks.
-            let mut weighted: Vec<_> = train
-                .into_iter()
-                .map(|row| {
-                    let u: f64 = rand::Rng::random(&mut rng);
-                    let scale = (lengths[&row.game_id] as f64).powf(config.game_length_exponent);
-                    (-(-u).ln_1p() * scale, row)
-                })
-                .collect();
-            weighted.select_nth_unstable_by(train_positions, |a, b| a.0.total_cmp(&b.0));
-            train = weighted
-                .into_iter()
-                .take(train_positions)
-                .map(|(_, row)| row)
-                .collect();
-        } else {
-            train.shuffle(&mut rng);
-            train.truncate(train_positions);
-        }
-    }
+    let train = sample_positions(train, train_positions, seed, config.game_length_exponent);
     let mut by_game = BTreeMap::<_, Vec<_>>::new();
     for (index, row) in train.iter().enumerate() {
         by_game.entry(row.game_id).or_default().push(index);

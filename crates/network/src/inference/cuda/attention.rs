@@ -54,7 +54,7 @@ impl CustomOp2 for BiasSoftmax {
             "ce5_attention",
             super::compile(&PTX, include_str!("attention.cu"), Some("compute_80"))?,
         )?;
-        // Every row has 64 elements. Each lane writes two distinct outputs.
+        // SAFETY: Each warp fills a 64-element output row, two elements per lane.
         let output = unsafe { device.alloc(score_layout.shape().elem_count())? };
         let mut builder = kernel.builder();
         builder
@@ -63,6 +63,7 @@ impl CustomOp2 for BiasSoftmax {
             .arg(&output)
             .arg(&self.0)
             .arg(&rows);
+        // SAFETY: The checked layouts contain matching 64-wide rows and the kernel guards excess warps.
         unsafe { builder.launch(LaunchConfig::for_num_elems(threads)) }
             .map_err(super::cuda_error)?;
         Ok((

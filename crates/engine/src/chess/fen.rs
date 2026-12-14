@@ -7,50 +7,7 @@ impl Game {
         if fields.len() != 4 && fields.len() != 6 {
             return Err("expected four EPD or six FEN fields");
         }
-        let ranks: Vec<_> = fields[0].split('/').collect();
-        if ranks.len() != 8 {
-            return Err("expected eight ranks");
-        }
-        let mut board = [None; 64];
-        for (rank, row) in ranks.into_iter().rev().enumerate() {
-            let mut file = 0;
-            for symbol in row.chars() {
-                if ('1'..='8').contains(&symbol) {
-                    file += symbol as usize - '0' as usize;
-                } else {
-                    if file >= 8 {
-                        return Err("rank exceeds eight squares");
-                    }
-                    let piece = match symbol.to_ascii_lowercase() {
-                        'p' => Pawn,
-                        'n' => Knight,
-                        'b' => Bishop,
-                        'r' => Rook,
-                        'q' => Queen,
-                        'k' => King,
-                        _ => return Err("invalid piece"),
-                    };
-                    if piece == Pawn && (rank == 0 || rank == 7) {
-                        return Err("pawn on back rank");
-                    }
-                    let color = if symbol.is_ascii_uppercase() {
-                        Color::White
-                    } else {
-                        Color::Black
-                    };
-                    board[rank * 8 + file] = Some((color, piece));
-                    file += 1;
-                }
-            }
-            if file != 8 {
-                return Err("rank must contain eight squares");
-            }
-        }
-        for color in [Color::White, Color::Black] {
-            if board.iter().filter(|&&p| p == Some((color, King))).count() != 1 {
-                return Err("expected one king per side");
-            }
-        }
+        let board = parse_board(fields[0])?;
         let turn = match fields[1] {
             "w" => Color::White,
             "b" => Color::Black,
@@ -119,6 +76,54 @@ impl Game {
             halfmoves,
         })
     }
+}
+
+fn parse_board(field: &str) -> Result<[Option<(Color, Piece)>; 64], &'static str> {
+    let ranks: Vec<_> = field.split('/').collect();
+    if ranks.len() != 8 {
+        return Err("expected eight ranks");
+    }
+    let mut board = [None; 64];
+    for (rank, row) in ranks.into_iter().rev().enumerate() {
+        let mut file = 0;
+        for symbol in row.chars() {
+            if ('1'..='8').contains(&symbol) {
+                file += symbol as usize - '0' as usize;
+            } else {
+                if file >= 8 {
+                    return Err("rank exceeds eight squares");
+                }
+                let piece = match symbol.to_ascii_lowercase() {
+                    'p' => Pawn,
+                    'n' => Knight,
+                    'b' => Bishop,
+                    'r' => Rook,
+                    'q' => Queen,
+                    'k' => King,
+                    _ => return Err("invalid piece"),
+                };
+                if piece == Pawn && (rank == 0 || rank == 7) {
+                    return Err("pawn on back rank");
+                }
+                let color = if symbol.is_ascii_uppercase() {
+                    Color::White
+                } else {
+                    Color::Black
+                };
+                board[rank * 8 + file] = Some((color, piece));
+                file += 1;
+            }
+        }
+        if file != 8 {
+            return Err("rank must contain eight squares");
+        }
+    }
+    for color in [Color::White, Color::Black] {
+        if board.iter().filter(|&&p| p == Some((color, King))).count() != 1 {
+            return Err("expected one king per side");
+        }
+    }
+    Ok(board)
 }
 
 #[cfg(test)]

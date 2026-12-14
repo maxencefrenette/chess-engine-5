@@ -51,11 +51,12 @@ impl CustomOp2 for BiasReluSquare {
             "ce5_ffn",
             super::compile(&PTX, include_str!("ffn.cu"), Some("compute_80"))?,
         )?;
-        // Each thread writes one output within the allocated tensor.
+        // SAFETY: Every output element is initialized by the following kernel.
         let out = unsafe { device.alloc(n as usize)? };
         let width = u32::try_from(width).map_err(candle_core::Error::wrap)?;
         let mut launch = kernel.builder();
         launch.arg(values).arg(biases).arg(&out).arg(&width).arg(&n);
+        // SAFETY: The kernel bounds indices by n and wraps bias indices at the checked width.
         unsafe { launch.launch(LaunchConfig::for_num_elems(n)) }.map_err(super::cuda_error)?;
         Ok((
             CudaStorage {

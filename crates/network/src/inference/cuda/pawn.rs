@@ -54,7 +54,7 @@ impl CustomOp3 for PawnFileAdd {
             "ce5_pawn",
             super::compile(&PTX, include_str!("pawn.cu"), Some("compute_80"))?,
         )?;
-        // The kernel writes each element of the contiguous output exactly once.
+        // SAFETY: The kernel fills every element of the output before it is returned.
         let out = unsafe { dev.alloc(b.shape().elem_count())? };
         let width = u32::try_from(width).map_err(candle_core::Error::wrap)?;
         let channels = u32::try_from(channels).map_err(candle_core::Error::wrap)?;
@@ -67,6 +67,7 @@ impl CustomOp3 for PawnFileAdd {
             .arg(&out)
             .arg(&width)
             .arg(&channels);
+        // SAFETY: Each block handles one board. Six ternary digits index the 729-row table.
         unsafe {
             launch.launch(LaunchConfig {
                 grid_dim: (grid, 1, 1),

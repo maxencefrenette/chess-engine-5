@@ -59,6 +59,7 @@ impl CustomOp3 for LegalDots {
             "ce5_policy",
             super::compile(&PTX, include_str!("policy.cu"), Some("compute_80"))?,
         )?;
+        // SAFETY: The kernel writes one result for each legal or padded move before use.
         let output = unsafe { device.alloc(count as usize)? };
         let mut launch = kernel.builder();
         launch
@@ -68,7 +69,7 @@ impl CustomOp3 for LegalDots {
             .arg(&output)
             .arg(&count)
             .arg(&width);
-        // Each valid index has one writer. The decoder supplies a 12-bit square pair.
+        // SAFETY: Decoded 12-bit indices select valid squares. The final tile guards partial writes.
         unsafe { launch.launch(LaunchConfig::for_num_elems(threads)) }
             .map_err(super::cuda_error)?;
         Ok((

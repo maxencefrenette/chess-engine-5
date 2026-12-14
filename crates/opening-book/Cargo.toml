@@ -3,6 +3,9 @@ name = "chess-opening-book"
 version = "0.1.0"
 edition.workspace = true
 
+[lints]
+workspace = true
+
 [dependencies]
 rand = "0.9"
 rand_chacha = "0.9"

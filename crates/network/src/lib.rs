@@ -26,7 +26,6 @@ pub const INPUTS: usize = 21;
 #[derive(Clone, Copy, Debug, serde::Serialize)]
 pub struct ModelConfig {
     pub perspective: perspective::Perspective,
-    #[serde(alias = "attack_maps")]
     pub encoding: InputEncoding,
     pub inference_precision: InferencePrecision,
     pub width: usize,

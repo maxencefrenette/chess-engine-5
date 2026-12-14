@@ -106,7 +106,7 @@ fn expand_config(item: &mut DeriveInput) -> syn::Result<proc_macro2::TokenStream
                 .push(syn::parse_quote!(#[serde(deserialize_with = #path)]));
             let ty = &field.ty;
             helpers.push(quote! {
-                #[allow(non_snake_case, clippy::manual_range_contains)]
+                #[allow(non_snake_case, clippy::manual_range_contains, reason = "Generated names include type and variant names, and bounds can be one-sided")]
                 fn #helper<'de, D: ::serde::Deserializer<'de>>(deserializer: D) -> ::std::result::Result<#ty, D::Error> {
                     let value = <#ty as ::serde::Deserialize>::deserialize(deserializer)?;
                     if value.is_finite() #(&& #checks)* {

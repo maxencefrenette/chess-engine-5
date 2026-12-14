@@ -1,6 +1,10 @@
 use std::{io, path::Path};
 
 #[cfg(feature = "cuda")]
+#[allow(
+    unsafe_code,
+    reason = "CUDA kernel launches and uninitialized device allocations require unsafe calls"
+)]
 pub(crate) mod cuda;
 
 use candle_core::{DType, Device};

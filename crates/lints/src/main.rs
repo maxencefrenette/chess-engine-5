@@ -1,7 +1,8 @@
-use std::{error::Error, fs, path::Path, process::ExitCode};
+use std::{collections::HashSet, error::Error, fs, path::Path, process::ExitCode};
 
-use syn::{Item, ItemStruct, Meta, Token, Type, punctuated::Punctuated, spanned::Spanned};
+use syn::{Attribute, Fields, Item, Meta, Token, Type, punctuated::Punctuated, spanned::Spanned};
 
+mod dependencies;
 mod text;
 
 #[derive(Default)]
@@ -9,42 +10,108 @@ struct ConfigLints {
     violations: Vec<(usize, usize, String)>,
 }
 
+fn is_config_path(path: &syn::Path, name: &str) -> bool {
+    path.is_ident(name)
+        || (path.segments.len() == 2
+            && path.segments[0].ident == "chess_config"
+            && path.segments[1].ident == name)
+}
+
+fn is_default(path: &syn::Path) -> bool {
+    path.is_ident("Default")
+        || (path.segments.len() == 3
+            && (path.segments[0].ident == "std" || path.segments[0].ident == "core")
+            && path.segments[1].ident == "default"
+            && path.segments[2].ident == "Default")
+}
+
+fn derives(attrs: &[Attribute]) -> impl Iterator<Item = syn::Path> {
+    attrs
+        .iter()
+        .filter(|a| a.path().is_ident("derive"))
+        .flat_map(|attr| {
+            attr.parse_args_with(Punctuated::<syn::Path, Token![,]>::parse_terminated)
+                .expect("Clippy validates derives before this lint runs")
+        })
+}
+
+fn annotated(attrs: &[Attribute]) -> bool {
+    attrs
+        .iter()
+        .any(|attr| is_config_path(attr.path(), "toml_config"))
+        || derives(attrs).any(|path| is_config_path(&path, "TomlConfig"))
+}
+
 impl ConfigLints {
+    fn report(&mut self, at: impl Spanned, message: String) {
+        let location = at.span().start();
+        self.violations
+            .push((location.line, location.column + 1, message));
+    }
+
     fn check_items(&mut self, items: &[Item]) {
-        let mut configs = std::collections::HashSet::new();
+        let mut configs = HashSet::new();
         for item in items {
-            let Item::Impl(item) = item else { continue };
-            let Some((_, trait_path, _)) = &item.trait_ else {
-                continue;
-            };
-            if !is_config_path(trait_path, "TomlConfig") {
-                continue;
+            match item {
+                Item::Struct(s) if annotated(&s.attrs) => {
+                    configs.insert(&s.ident);
+                }
+                Item::Enum(e) if annotated(&e.attrs) => {
+                    configs.insert(&e.ident);
+                }
+                Item::Impl(i) => {
+                    let Some((_, path, _)) = &i.trait_ else {
+                        continue;
+                    };
+                    if !is_config_path(path, "TomlConfig") {
+                        continue;
+                    }
+                    if let Type::Path(ty) = i.self_ty.as_ref()
+                        && let Some(name) = ty.path.get_ident()
+                        && items.iter().any(|item| match item {
+                            Item::Struct(s) => s.ident == *name,
+                            Item::Enum(e) => e.ident == *name,
+                            _ => false,
+                        })
+                    {
+                        configs.insert(name);
+                    } else {
+                        self.report(
+                            path,
+                            "toml_config_impl: put the TomlConfig implementation next to its type"
+                                .into(),
+                        );
+                    }
+                }
+                _ => {}
             }
-            if let Type::Path(target) = item.self_ty.as_ref()
-                && let Some(name) = target.path.get_ident()
-                && items
-                    .iter()
-                    .any(|item| matches!(item, Item::Struct(item) if item.ident == *name))
-            {
-                configs.insert(name);
-                continue;
-            }
-            let location = trait_path.segments.last().unwrap().ident.span().start();
-            self.violations.push((
-                location.line,
-                location.column + 1,
-                "toml_config_impl: put the TomlConfig implementation next to its struct".into(),
-            ));
         }
         for item in items {
             match item {
-                Item::Struct(item)
-                    if configs.contains(&item.ident) || is_annotated_toml_config(item) =>
-                {
-                    self.check_fields(item);
+                Item::Struct(s) if configs.contains(&s.ident) => {
+                    self.check_type(&s.ident, &s.attrs);
+                    self.check_fields(&s.ident.to_string(), &s.fields);
                 }
-                Item::Mod(item) => {
-                    if let Some((_, items)) = &item.content {
+                Item::Enum(e) if configs.contains(&e.ident) => {
+                    self.check_type(&e.ident, &e.attrs);
+                    for variant in &e.variants {
+                        let name = format!("{}::{}", e.ident, variant.ident);
+                        self.check_serde(&name, &variant.attrs);
+                        self.check_fields(&name, &variant.fields);
+                    }
+                }
+                Item::Impl(i) => {
+                    if let Some((_, path, _)) = &i.trait_
+                        && is_default(path)
+                        && let Type::Path(ty) = i.self_ty.as_ref()
+                        && let Some(segment) = ty.path.segments.last()
+                        && configs.contains(&segment.ident)
+                    {
+                        self.reject_default(&segment.ident, path);
+                    }
+                }
+                Item::Mod(m) => {
+                    if let Some((_, items)) = &m.content {
                         self.check_items(items);
                     }
                 }
@@ -53,45 +120,44 @@ impl ConfigLints {
         }
     }
 
-    fn check_fields(&mut self, item: &ItemStruct) {
-        for (index, field) in item.fields.iter().enumerate() {
-            let name = field
+    fn check_type(&mut self, name: &syn::Ident, attrs: &[Attribute]) {
+        self.check_serde(&name.to_string(), attrs);
+        for path in derives(attrs).filter(is_default) {
+            self.reject_default(name, &path);
+        }
+    }
+
+    fn reject_default(&mut self, name: &syn::Ident, path: &syn::Path) {
+        self.report(path, format!("toml_default: {name} must not implement Default\n  = reason: the checked-in TOML defines the defaults\n  = help: load the file and override the fields you need"));
+    }
+
+    fn check_serde(&mut self, name: &str, attrs: &[Attribute]) {
+        for attr in attrs.iter().filter(|a| a.path().is_ident("serde")) {
+            let options = attr
+                .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
+                .expect("Clippy validates Serde attributes before this lint runs");
+            for option in options {
+                let path = option.path();
+                if path.is_ident("default") {
+                    self.report(path, format!("serde_default: {name} must not declare a Serde default\n  = reason: the checked-in TOML defines the defaults\n  = help: specify the value explicitly in TOML"));
+                } else if path.is_ident("alias") {
+                    self.report(path, format!("serde_alias: {name} must not declare a Serde alias\n  = reason: configs only support the current schema\n  = help: update the TOML to use the current name"));
+                }
+            }
+        }
+    }
+
+    fn check_fields(&mut self, owner: &str, fields: &Fields) {
+        for (index, field) in fields.iter().enumerate() {
+            let field_name = field
                 .ident
                 .as_ref()
                 .map_or_else(|| index.to_string(), ToString::to_string);
+            let name = format!("{owner}.{field_name}");
             if is_option_type(&field.ty) {
-                let location = field.ty.span().start();
-                self.violations.push((
-                    location.line,
-                    location.column + 1,
-                    format!(
-                        "toml_optional_field: {}.{name} must not use Option\n  = reason: a tagged enum makes the available modes and the settings for each mode explicit.\n  = help: use a tagged enum and select a variant in the checked-in TOML",
-                        item.ident
-                    ),
-                ));
+                self.report(&field.ty,format!("toml_optional_field: {name} must not use Option\n  = reason: a tagged enum makes the available modes and settings explicit\n  = help: use a tagged enum and select a variant in the checked-in TOML"));
             }
-            for attr in &field.attrs {
-                if !attr.path().is_ident("serde") {
-                    continue;
-                }
-                let options = attr
-                    .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
-                    .expect("Clippy validates Serde attributes before this lint runs");
-                for option in options
-                    .iter()
-                    .filter(|option| option.path().is_ident("default"))
-                {
-                    let location = option.path().segments[0].ident.span().start();
-                    self.violations.push((
-                        location.line,
-                        location.column + 1,
-                        format!(
-                            "serde_field_default: {}.{name} must not declare a Serde default\n  = reason: config deserializers target the TOML files checked into this repository. Older config formats require no backward compatibility.\n  = help: remove the Serde default and set the default value in the checked-in TOML file",
-                            item.ident
-                        ),
-                    ));
-                }
-            }
+            self.check_serde(&name, &field.attrs);
         }
     }
 }
@@ -110,27 +176,6 @@ fn is_option_type(ty: &Type) -> bool {
         Type::Group(ty) => is_option_type(&ty.elem),
         _ => false,
     }
-}
-
-fn is_config_path(path: &syn::Path, name: &str) -> bool {
-    path.is_ident(name)
-        || (path.segments.len() == 2
-            && path.segments[0].ident == "chess_config"
-            && path.segments[1].ident == name)
-}
-
-fn is_annotated_toml_config(item: &ItemStruct) -> bool {
-    item.attrs.iter().any(|attr| {
-        is_config_path(attr.path(), "toml_config")
-            || (attr.path().is_ident("derive")
-                && attr
-                    .parse_args_with(Punctuated::<syn::Path, Token![,]>::parse_terminated)
-                    .is_ok_and(|derives| {
-                        derives
-                            .iter()
-                            .any(|path| is_config_path(path, "TomlConfig"))
-                    }))
-    })
 }
 
 fn check_tree(directory: &Path) -> Result<bool, Box<dyn Error>> {
@@ -160,9 +205,10 @@ fn check_tree(directory: &Path) -> Result<bool, Box<dyn Error>> {
 
 fn main() -> ExitCode {
     let result = (|| {
+        let dependencies_clean = dependencies::check()?;
         let rust_clean = check_tree(Path::new("crates"))?;
         let text_clean = text::check_repository()?;
-        Ok::<_, Box<dyn Error>>(rust_clean && text_clean)
+        Ok::<_, Box<dyn Error>>(dependencies_clean && rust_clean && text_clean)
     })();
     match result {
         Ok(true) => ExitCode::SUCCESS,
@@ -212,9 +258,14 @@ mod tests {
             hits,
             [
                 (
+                    7,
+                    25,
+                    "serde_default: Settings must not declare a Serde default"
+                ),
+                (
                     9,
                     43,
-                    "serde_field_default: Settings.named must not declare a Serde default"
+                    "serde_default: Settings.named must not declare a Serde default"
                 ),
                 (
                     11,
@@ -224,8 +275,48 @@ mod tests {
                 (
                     15,
                     38,
-                    "serde_field_default: Tuple.0 must not declare a Serde default"
+                    "serde_default: Tuple.0 must not declare a Serde default"
                 ),
+            ]
+        );
+    }
+
+    #[test]
+    fn checks_config_enums_and_both_forms_of_default() {
+        let file = syn::parse_file(
+            r#"
+            #[toml_config]
+            #[derive(Default)]
+            enum Mode {
+                #[serde(alias = "old")]
+                Enabled { #[serde(default)] count: Option<u8> },
+                Tuple(#[serde(alias = "old")] u8),
+            }
+            impl std::default::Default for Settings {}
+            #[derive(TomlConfig)]
+            struct Settings { #[serde(alias = "old")] x: u32 }
+            #[derive(Default)]
+            struct Runtime;
+        "#,
+        )
+        .unwrap();
+        let mut lint = ConfigLints::default();
+        lint.check_items(&file.items);
+        let hits: Vec<_> = lint
+            .violations
+            .iter()
+            .map(|(_, _, msg)| msg.split_whitespace().take(2).collect::<Vec<_>>().join(" "))
+            .collect();
+        assert_eq!(
+            hits,
+            [
+                "toml_default: Mode",
+                "serde_alias: Mode::Enabled",
+                "toml_optional_field: Mode::Enabled.count",
+                "serde_default: Mode::Enabled.count",
+                "serde_alias: Mode::Tuple.0",
+                "toml_default: Settings",
+                "serde_alias: Settings.x"
             ]
         );
     }

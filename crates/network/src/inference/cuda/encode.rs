@@ -29,14 +29,13 @@ impl CustomOp1 for Encode {
         let function = device.get_or_load_custom_func(kernel, "ce5_encode", ptx()?)?;
         let count = batch * SQUARES * channels;
         let count_u32 = u32::try_from(count).map_err(|e| candle_core::Error::Msg(e.to_string()))?;
-        // Every output element is written by the kernel below.
+        // SAFETY: Every output element is written by the kernel below.
         let output = unsafe { device.alloc::<f32>(count)? };
         let mut launch = function.builder();
         launch
             .arg(storage.as_cuda_slice::<u8>()?)
             .arg(&output)
             .arg(&count_u32);
-        // Source has batch * PACKED bytes; the kernel bounds-checks its output index.
         let launch_config = if self.0.channels() != 0 {
             LaunchConfig {
                 grid_dim: (batch as u32, 1, 1),
@@ -46,6 +45,7 @@ impl CustomOp1 for Encode {
         } else {
             LaunchConfig::for_num_elems(count_u32)
         };
+        // SAFETY: Each board has PACKED bytes and the selected kernel writes exactly its channel count per square.
         unsafe { launch.launch(launch_config) }
             .map_err(|e| candle_core::Error::Msg(e.to_string()))?;
         Ok((
@@ -81,13 +81,14 @@ impl CustomOp1 for DecodeMoves {
         let count = u32::try_from(layout.shape().elem_count() / 2)
             .map_err(|e| candle_core::Error::Msg(e.to_string()))?;
         let function = device.get_or_load_custom_func("decode_moves", "ce5_encode", ptx()?)?;
+        // SAFETY: The decoder initializes all three output planes before use.
         let output = unsafe { device.alloc::<u32>(3 * count as usize)? };
         let mut launch = function.builder();
         launch
             .arg(storage.as_cuda_slice::<u8>()?)
             .arg(&output)
             .arg(&count);
-        // Each input ID produces one initialized element in each of the three output planes.
+        // SAFETY: Each index below count reads two bytes and writes one element per plane.
         unsafe { launch.launch(LaunchConfig::for_num_elems(count)) }
             .map_err(|e| candle_core::Error::Msg(e.to_string()))?;
         Ok((

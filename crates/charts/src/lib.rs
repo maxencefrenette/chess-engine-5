@@ -160,6 +160,30 @@ fn range(values: impl Iterator<Item = f64>) -> Result<Range<f64>> {
     Ok(bounds)
 }
 
+fn numeric_ticks(points: &[Point], x: &Range<f64>) -> Vec<(f64, String)> {
+    let mut ticks: Vec<_> = points.iter().map(|p| (p.x, p.x.to_string())).collect();
+    ticks.dedup_by(|a, b| a.0 == b.0);
+    // Fall back to evenly spaced numeric ticks when observed values would overlap.
+    if ticks.array_windows().any(|[(a, first), (b, second)]| {
+        (b - a) / (x.end - x.start) * 600.0 < (first.len() + second.len()) as f64 * 4.5 + 8.0
+    }) {
+        ticks.clear();
+    }
+    ticks
+}
+
+fn y_range(points: &[Point], zero: Option<f64>) -> Result<Range<f64>> {
+    if points.is_empty() {
+        return Err("chart needs at least one point".into());
+    }
+    for point in points {
+        if !(point.lower <= point.y && point.y <= point.upper) {
+            return Err("expected lower <= estimate <= upper".into());
+        }
+    }
+    range(points.iter().flat_map(|p| [p.lower, p.upper]).chain(zero))
+}
+
 fn draw(
     path: &Path,
     x_label: &str,
@@ -167,31 +191,15 @@ fn draw(
     axis: Axis,
     mut points: Vec<Point>,
 ) -> Result<()> {
-    if points.is_empty() {
-        return Err("chart needs at least one point".into());
-    }
-    for point in &points {
-        if !(point.lower <= point.y && point.y <= point.upper) {
-            return Err("expected lower <= estimate <= upper".into());
-        }
-    }
     let zero = (metric == Metric::Nelo).then_some(0.0);
-    let y = range(points.iter().flat_map(|p| [p.lower, p.upper]).chain(zero))?;
+    let y = y_range(&points, zero)?;
 
     let numeric = matches!(axis, Axis::Numeric);
     let (x, width, ticks) = match axis {
         Axis::Numeric => {
             let x = range(points.iter().map(|p| p.x))?;
             points.sort_by(|a, b| a.x.total_cmp(&b.x));
-            let mut ticks: Vec<_> = points.iter().map(|p| (p.x, p.x.to_string())).collect();
-            ticks.dedup_by(|a, b| a.0 == b.0);
-            // Fall back to evenly spaced numeric ticks when observed values would overlap.
-            if ticks.array_windows().any(|[(a, first), (b, second)]| {
-                (b - a) / (x.end - x.start) * 600.0
-                    < (first.len() + second.len()) as f64 * 4.5 + 8.0
-            }) {
-                ticks.clear();
-            }
+            let ticks = numeric_ticks(&points, &x);
             (x, 720, ticks)
         }
         Axis::Categories(labels) => {

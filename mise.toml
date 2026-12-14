@@ -10,6 +10,7 @@ run = "cargo test --workspace --locked"
 description = "Run Clippy and project-specific Rust and text lints"
 run = [
   "cargo clippy --workspace --all-targets --locked -- -D warnings",
+  "mise run with-cuda -- cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
   "cargo run --locked -p chess-lints",
 ]
 
