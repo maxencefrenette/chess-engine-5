@@ -11,6 +11,8 @@ struct Cli {
 mod config;
 mod data;
 mod interleave;
+mod metrics;
+mod model;
 mod packed_adamw;
 mod reply;
 mod train;

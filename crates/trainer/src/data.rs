@@ -4,6 +4,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use crate::{
+    config::Config,
+    interleave::{self, Source},
+};
 use candle_core::{Device, Tensor};
 pub use chess_data::Result;
 use chess_data::{discover_shards, read_shard};
@@ -31,9 +35,80 @@ pub struct Dataset {
     pub estimated_generation_seconds: f64,
 }
 
-pub fn source_shards<'a>(
-    datasets: impl IntoIterator<Item = &'a Path>,
-) -> Result<Vec<Vec<PathBuf>>> {
+pub struct TrainingPlan<'a> {
+    pub datasets: &'a [Dataset],
+    pub held_out: &'a Dataset,
+    pub sources: Vec<Source<'a, Row>>,
+    pub steps: usize,
+}
+
+impl<'a> TrainingPlan<'a> {
+    pub fn new(config: &Config, datasets: &'a [Dataset]) -> Result<Self> {
+        let held_out = datasets
+            .last()
+            .ok_or("at least one training source is required")?;
+        let mut sources = Vec::with_capacity(datasets.len());
+        let mut steps = 0usize;
+        for (source, data) in config.sources.iter().zip(datasets) {
+            let plan = Source::new(&data.train, source.epochs, config.batch_size.get())
+                .map_err(|error| format!("dataset {}: {error}", source.dataset.display()))?;
+            steps = steps
+                .checked_add(plan.steps)
+                .ok_or("total optimizer steps overflow")?;
+            sources.push(plan);
+        }
+        Ok(Self {
+            datasets,
+            held_out,
+            sources,
+            steps,
+        })
+    }
+
+    pub fn batches(
+        &self,
+        config: &Config,
+        device: &Device,
+    ) -> impl Iterator<Item = candle_core::Result<Batch>> {
+        let mut rows = Vec::with_capacity(config.batch_size.get());
+        let mut examples = interleave::examples(&self.sources, config.seed);
+        // Each source contributes its batch sizes, including tails. Examples come from the mix.
+        self.sources
+            .iter()
+            .flat_map(Source::batch_sizes)
+            .map(move |size| {
+                rows.clear();
+                rows.extend(examples.by_ref().take(size));
+                assert_eq!(rows.len(), size);
+                let mut batch = Batch::new(rows.iter().copied(), device, config.model)?;
+                if config.square_policy_weight > 0. {
+                    batch.square_policy = Some(square_policy_targets(&rows, device)?);
+                }
+                Ok(batch)
+            })
+    }
+}
+
+pub fn load_sources(config: &Config) -> Result<Vec<Dataset>> {
+    let sources = &config.sources;
+    let shards = source_shards(sources.iter().map(|source| source.dataset.as_path()))?;
+    sources
+        .iter()
+        .zip(shards)
+        .enumerate()
+        .map(|(index, (source, shards))| {
+            load(
+                &shards,
+                config,
+                source.num_positions.get(),
+                index + 1 == sources.len(),
+            )
+            .map_err(|error| format!("dataset {}: {error}", source.dataset.display()).into())
+        })
+        .collect()
+}
+
+fn source_shards<'a>(datasets: impl IntoIterator<Item = &'a Path>) -> Result<Vec<Vec<PathBuf>>> {
     let mut seen = BTreeSet::new();
     let mut sources = Vec::new();
     for dataset in datasets {
@@ -52,7 +127,7 @@ pub fn source_shards<'a>(
     Ok(sources)
 }
 
-pub fn load(
+fn load(
     shards: &[PathBuf],
     config: &crate::config::Config,
     train_positions: usize,
@@ -194,7 +269,7 @@ fn encode_row(
     })
 }
 
-pub fn square_policy_targets(rows: &[&Row], device: &Device) -> candle_core::Result<Tensor> {
+fn square_policy_targets(rows: &[&Row], device: &Device) -> candle_core::Result<Tensor> {
     let mut targets = vec![0.0f32; rows.len() * 64 * 2];
     for (board, row) in rows.iter().enumerate() {
         for &(mv, visits) in &row.moves {
@@ -208,9 +283,11 @@ pub fn square_policy_targets(rows: &[&Row], device: &Device) -> candle_core::Res
 }
 
 pub struct Batch {
+    pub size: usize,
     pub inputs: PolicyInputs,
     pub mask: Tensor,
     pub policy: Tensor,
+    pub square_policy: Option<Tensor>,
     pub value: Option<Tensor>,
     pub reply: Option<crate::reply::Targets>,
     pub value_indices: Option<Tensor>,
@@ -249,8 +326,10 @@ impl Batch {
         let shape = (size, width);
         let value_count = value_indices.len();
         Ok(Self {
+            size,
             inputs,
             mask: Tensor::from_vec(mask, shape, device)?,
+            square_policy: None,
             policy: Tensor::from_vec(policy, shape, device)?,
             value: (value_count > 0)
                 .then(|| Tensor::from_vec(value, (value_count, 3), device))
