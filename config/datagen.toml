@@ -1,4 +1,4 @@
-model = "/data/chess/chess-engine-5/models/dec11-research.SWZ3oH/balance-training-positions-across-games/Exponent 0.5"
+model = "/data/chess/chess-engine-5/models/whole-games-2026.12.13.VHg7fk/baseline"
 output_dir = "/data/chess/chess-engine-5/training-data"
 device = "cuda"
 games_per_shard = 500

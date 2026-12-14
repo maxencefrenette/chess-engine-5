@@ -3,7 +3,6 @@ device = "cuda"
 batch_size = 128
 square_policy_weight = 0.08
 reply_hidden = 128
-game_length_exponent = 0.5
 reply_weight = 0.15
 afterstate_weight = 0.35
 seed = 20261203
@@ -11,14 +10,15 @@ root_wdl_fraction = 0.5
 value_loss_weight = 0.6
 
 # Sources are interleaved during training. The last supplies the held-out games.
+# Select whole games until num_positions is reached, including the final game.
 [[sources]]
 dataset = "/data/chess/chess-engine-5/models/day-2026.12.10.uS8jHV/refresh/data/v4/1796918865468687224-2959155/source-0-400-visits"
-num_positions = 416600
+num_positions = 454000
 epochs = 20.0
 
 [[sources]]
 dataset = "/data/chess/chess-engine-5/models/day-2026.12.10.uS8jHV/refresh/data/v4/1796918865468687224-2959155/source-1-800-visits"
-num_positions = 416600
+num_positions = 454000
 epochs = 20.0
 
 [optimizer]

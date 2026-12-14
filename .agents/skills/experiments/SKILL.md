@@ -13,7 +13,9 @@ Run experiments sequentially. Finish each experiment’s evaluation and promotio
 
 ## Training budget
 
-Every training run is subject to a budget of 60min. It is defined as the time to train the model + the time required to generate the data that went into training the model. The budget used is reported by `mise run train`. Held-out data is excluded from the calculation. The timed runtime excludes data loading and setup and includes held-out evaluation and checkpoint saving. All training runs must be roughly budget-matched by being within 5% of the 60min budget.
+Match each run to 60 minutes (±5%) as reported by `mise run train`. The budget includes game generation, training target preparation, training, held-out evaluation and checkpoint saving. Exclude data loading and other setup.
+
+Reserve held-out games first. For each source, take whole training games in seeded random order until reaching `num_positions`, including the game that crosses the target. Charge every position in those games once, even if later filtered, subsampled or repeated. Held-out games and unused surplus games are free and must not supply training targets or influence training selection. By default, train on every acquired position.
 
 ## Sweeps
 

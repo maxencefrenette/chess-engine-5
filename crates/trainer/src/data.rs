@@ -67,42 +67,6 @@ fn source_shards<'a>(datasets: impl IntoIterator<Item = &'a Path>) -> Result<Vec
     Ok(sources)
 }
 
-fn sample_positions(
-    mut train: Vec<chess_data::Row>,
-    train_positions: usize,
-    seed: u64,
-    exponent: f64,
-) -> Vec<chess_data::Row> {
-    if train_positions < train.len() {
-        let mut rng = ChaCha8Rng::seed_from_u64(seed);
-        if exponent > 0. {
-            let mut lengths = BTreeMap::new();
-            for row in &train {
-                *lengths.entry(row.game_id).or_insert(0usize) += 1;
-            }
-            // Draw positions without replacement using independent exponential clocks.
-            let mut weighted: Vec<_> = train
-                .into_iter()
-                .map(|row| {
-                    let u: f64 = rand::Rng::random(&mut rng);
-                    let scale = (lengths[&row.game_id] as f64).powf(exponent);
-                    (-(-u).ln_1p() * scale, row)
-                })
-                .collect();
-            weighted.select_nth_unstable_by(train_positions, |a, b| a.0.total_cmp(&b.0));
-            train = weighted
-                .into_iter()
-                .take(train_positions)
-                .map(|(_, row)| row)
-                .collect();
-        } else {
-            train.shuffle(&mut rng);
-            train.truncate(train_positions);
-        }
-    }
-    train
-}
-
 fn load(
     shards: &[PathBuf],
     config: &Config,
@@ -111,36 +75,41 @@ fn load(
 ) -> Result<Dataset> {
     let seed = config.seed;
     let root_fraction = config.root_wdl_fraction as f32;
-    let mut rows = Vec::new();
+    let mut by_game = BTreeMap::<_, Vec<_>>::new();
     for shard in shards {
         read_shard(shard, |row| {
-            rows.push(row);
+            by_game.entry(row.game_id).or_default().push(row);
             Ok(())
         })?;
     }
 
-    let mut games: Vec<_> = rows
-        .iter()
-        .map(|row| row.game_id)
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
+    let mut games: Vec<_> = by_game.into_iter().collect();
     if games.len() < 2 {
         return Err("at least two games are needed for a game-level split".into());
     }
     games.shuffle(&mut ChaCha8Rng::seed_from_u64(seed));
     let test_games = (games.len() / 10).max(1);
-    let mut test_ids = games[..test_games].to_vec();
-    test_ids.sort_unstable();
-    let (test, train): (Vec<_>, Vec<_>) = rows
-        .into_iter()
-        .partition(|row| test_ids.binary_search(&row.game_id).is_ok());
-    let train = sample_positions(train, train_positions, seed, config.game_length_exponent);
-    let train_games = train
-        .iter()
-        .map(|row| row.game_id)
-        .collect::<BTreeSet<_>>()
-        .len();
+    games[..test_games].sort_unstable_by_key(|(id, _)| *id);
+    let mut games = games.into_iter();
+    let mut test_ids = Vec::with_capacity(test_games);
+    let mut test = Vec::new();
+    for (id, rows) in games.by_ref().take(test_games) {
+        test_ids.push(id);
+        if retain_holdout {
+            test.extend(rows);
+        }
+    }
+
+    // Take a random prefix of whole games, including the game crossing the target.
+    let mut train = Vec::new();
+    let mut train_games = 0;
+    for (_, rows) in games {
+        train.extend(rows);
+        train_games += 1;
+        if train.len() >= train_positions {
+            break;
+        }
+    }
     let estimated_generation_seconds = train
         .iter()
         .map(|row| u128::from(row.generation_ns_per_position))
@@ -162,7 +131,6 @@ fn load(
             .collect(),
         test: test
             .into_iter()
-            .filter(|_| retain_holdout)
             .map(|row| encode_row(row, root_fraction, None))
             .collect(),
         train_games,
@@ -212,31 +180,26 @@ mod tests {
     }
 
     #[test]
-    fn length_weighting_reduces_long_game_share_at_the_same_position_budget() -> Result<()> {
+    fn whole_games_are_selected_and_charged_once() -> Result<()> {
         use chess_config::TomlConfig;
         let dir = tempfile::tempdir()?;
-        let positions: Vec<_> = (0..120).map(|ply| position(ply, 0., 1.)).collect();
-        // Mark long games as draws so their selected rows can be counted after encoding.
-        let games = (0..24).map(|id| {
-            if id % 2 == 0 {
-                (id, positions.as_slice(), 0)
-            } else {
-                (id, &positions[..24], 1)
-            }
-        });
-        chess_data::write_shard(dir.path(), 0, games, 42)?;
+        let positions: Vec<_> = (0..4).map(|ply| position(ply, 0., 1.)).collect();
+        let games = (0..10).map(|id| (id, positions.as_slice(), 0));
+        chess_data::write_shard(dir.path(), 0, games, 1_000_000_000)?;
         let shards = discover_shards(dir.path())?;
-        let mut config = crate::config::Config::from_repo_file("training.toml")?;
-        config.seed = 42;
-        config.root_wdl_fraction = 0.;
-        config.game_length_exponent = 0.;
-        let uniform = load(&shards, &config, 300, true)?;
-        config.game_length_exponent = 0.5;
-        let weighted = load(&shards, &config, 300, true)?;
-        let draws = |d: &Dataset| d.train.iter().filter(|r| r.value[1] == 1.).count();
-        assert_eq!((uniform.train.len(), weighted.train.len()), (300, 300));
-        assert_eq!(uniform.test_ids, weighted.test_ids);
-        assert!(draws(&weighted) < draws(&uniform));
+        let mut config = Config::from_repo_file("training.toml")?;
+        config.reply_weight = 1.;
+        for (target, games) in [(1, 1), (4, 1), (5, 2), (100, 9)] {
+            let data = load(&shards, &config, target, true)?;
+            assert_eq!(data.test.len(), 4);
+            assert_eq!(data.train_games, games);
+            assert_eq!(data.train.len(), 4 * games);
+            assert_eq!(data.estimated_generation_seconds, (4 * games) as f64);
+            assert_eq!(
+                data.train.iter().filter(|r| r.reply.is_some()).count(),
+                3 * games
+            );
+        }
         Ok(())
     }
 

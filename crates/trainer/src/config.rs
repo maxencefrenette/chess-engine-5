@@ -16,8 +16,6 @@ pub struct Config {
     #[range(min = 0.0)]
     pub(crate) square_policy_weight: f64,
     pub(crate) reply_hidden: NonZeroUsize,
-    #[range(min = 0.0, max = 1.0)]
-    pub(crate) game_length_exponent: f64,
     pub(crate) seed: u64,
     #[range(min = 0.0, max = 1.0)]
     pub(crate) root_wdl_fraction: f64,
