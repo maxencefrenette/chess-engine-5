@@ -17,6 +17,8 @@ pub struct Config {
     pub(crate) square_policy_weight: f64,
     pub(crate) reply_hidden: NonZeroUsize,
     pub(crate) reply_attention: bool,
+    #[range(min = 0.0, max = 1.0)]
+    pub(crate) game_length_exponent: f64,
     pub(crate) seed: u64,
     #[range(min_exclusive = 0.0, max = 1.0)]
     pub(crate) value_sample_rate: f64,

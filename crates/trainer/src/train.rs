@@ -177,6 +177,7 @@ pub fn run(config: Config, device: &Device) -> Result<()> {
     let mut examples = interleave::examples(&plans, seed);
     let mut batch_rows = Vec::with_capacity(batch_size);
     let mut positions_seen = 0;
+    let mut samples = Vec::with_capacity(METRICS_INTERVAL);
     let mut window_totals = LossTotals::default();
     let mut epoch_totals = LossTotals::default();
     // Each source contributes its batch sizes, including tails. The examples come from the mix.
@@ -210,11 +211,24 @@ pub fn run(config: Config, device: &Device) -> Result<()> {
         let step = index + 1;
         let previous_epoch = positions_seen / train_positions;
         positions_seen += size;
-        let policy = f64::from(policy.to_scalar::<f32>()?);
-        let wdl = f64::from(value.to_scalar::<f32>()?);
-        epoch_totals.add(policy, wdl, size, batch.value_count);
-        window_totals.add(policy, wdl, size, batch.value_count);
-        if step.is_multiple_of(METRICS_INTERVAL) || step == planned_steps {
+        samples.push((policy.detach(), value.detach(), size, batch.value_count));
+        let report_window = step.is_multiple_of(METRICS_INTERVAL) || step == planned_steps;
+        let report_epoch =
+            positions_seen / train_positions > previous_epoch || step == planned_steps;
+        if report_window || report_epoch {
+            // Reading all pending scalars together synchronizes the GPU once per report.
+            let losses: Vec<_> = samples
+                .iter()
+                .flat_map(|(policy, wdl, _, _)| [policy, wdl])
+                .collect();
+            let values = Tensor::stack(&losses, 0)?.to_vec1::<f32>()?;
+            for ((_, _, positions, labels), loss) in samples.drain(..).zip(values.chunks_exact(2)) {
+                let (policy, wdl) = (f64::from(loss[0]), f64::from(loss[1]));
+                epoch_totals.add(policy, wdl, positions, labels);
+                window_totals.add(policy, wdl, positions, labels);
+            }
+        }
+        if report_window {
             let [policy, wdl] = window_totals.means();
             history.push(TrainingSample {
                 policy,
@@ -227,7 +241,7 @@ pub fn run(config: Config, device: &Device) -> Result<()> {
             });
             window_totals = LossTotals::default();
         }
-        if positions_seen / train_positions > previous_epoch || step == planned_steps {
+        if report_epoch {
             let [policy, value] = epoch_totals.means();
             if !policy.is_finite() || !value.is_finite() {
                 return Err("non-finite training loss".into());

@@ -1,4 +1,4 @@
-baseline_dir = "/data/chess/chess-engine-5/models/day-2026.12.10.uS8jHV/attend-from-the-played-move/move query"
+baseline_dir = "/data/chess/chess-engine-5/models/dec11-research.SWZ3oH/balance-training-positions-across-games/Exponent 0.5"
 opening_book = "UHO_Lichess_4560_v1.epd"
 device = "cuda"
 batch = 256

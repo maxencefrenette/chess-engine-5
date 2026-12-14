@@ -86,8 +86,31 @@ pub fn load(
         .into_iter()
         .partition(|row| test_ids.binary_search(&row.game_id).is_ok());
     if train_positions < train.len() {
-        train.shuffle(&mut ChaCha8Rng::seed_from_u64(seed));
-        train.truncate(train_positions);
+        let mut rng = ChaCha8Rng::seed_from_u64(seed);
+        if config.game_length_exponent > 0. {
+            let mut lengths = BTreeMap::new();
+            for row in &train {
+                *lengths.entry(row.game_id).or_insert(0usize) += 1;
+            }
+            // Draw positions without replacement using independent exponential clocks.
+            let mut weighted: Vec<_> = train
+                .into_iter()
+                .map(|row| {
+                    let u: f64 = rand::Rng::random(&mut rng);
+                    let scale = (lengths[&row.game_id] as f64).powf(config.game_length_exponent);
+                    (-(-u).ln_1p() * scale, row)
+                })
+                .collect();
+            weighted.select_nth_unstable_by(train_positions, |a, b| a.0.total_cmp(&b.0));
+            train = weighted
+                .into_iter()
+                .take(train_positions)
+                .map(|(_, row)| row)
+                .collect();
+        } else {
+            train.shuffle(&mut rng);
+            train.truncate(train_positions);
+        }
     }
     let mut by_game = BTreeMap::<_, Vec<_>>::new();
     for (index, row) in train.iter().enumerate() {
@@ -261,6 +284,35 @@ mod tests {
             root_d,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn length_weighting_reduces_long_game_share_at_the_same_position_budget() -> Result<()> {
+        use chess_config::TomlConfig;
+        let dir = tempfile::tempdir()?;
+        let positions: Vec<_> = (0..120).map(|ply| position(ply, 0., 1.)).collect();
+        // Mark long games as draws so their selected rows can be counted after encoding.
+        let games = (0..24).map(|id| {
+            if id % 2 == 0 {
+                (id, positions.as_slice(), 0)
+            } else {
+                (id, &positions[..24], 1)
+            }
+        });
+        chess_data::write_shard(dir.path(), 0, games, 42)?;
+        let shards = discover_shards(dir.path())?;
+        let mut config = crate::config::Config::from_repo_file("training.toml")?;
+        config.seed = 42;
+        config.root_wdl_fraction = 0.;
+        config.game_length_exponent = 0.;
+        let uniform = load(&shards, &config, 300, true)?;
+        config.game_length_exponent = 0.5;
+        let weighted = load(&shards, &config, 300, true)?;
+        let draws = |d: &Dataset| d.train.iter().filter(|r| r.value[1] == 1.).count();
+        assert_eq!((uniform.train.len(), weighted.train.len()), (300, 300));
+        assert_eq!(uniform.test_ids, weighted.test_ids);
+        assert!(draws(&weighted) < draws(&uniform));
+        Ok(())
     }
 
     #[test]
