@@ -5,11 +5,13 @@ use candle_nn::VarBuilder;
 use chess_network::Net;
 
 use crate::{
+    batch::Batch,
     config::{Config, OptimizerConfig},
-    data::{self, Batch, Result, TrainingPlan},
+    data::{self, Result},
     metrics::{Evaluation, Metrics},
     model::{TrainingModel, playing_losses},
     packed_adamw::PackedAdamW,
+    plan::TrainingPlan,
 };
 
 pub fn run(config: Config, device: &Device) -> Result<()> {

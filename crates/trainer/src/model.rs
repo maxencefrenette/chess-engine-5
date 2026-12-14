@@ -4,7 +4,7 @@ use candle_core::{DType, Device, Tensor, Var};
 use candle_nn::{Linear, Module, VarBuilder, VarMap, ops::log_softmax};
 use chess_network::Net;
 
-use crate::{config::Config, data::Batch, reply};
+use crate::{batch::Batch, config::Config, reply};
 
 pub struct TrainingModel {
     net: Net,

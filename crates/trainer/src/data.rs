@@ -4,26 +4,22 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{
-    config::Config,
-    interleave::{self, Source},
-};
-use candle_core::{Device, Tensor};
+use crate::config::Config;
 pub use chess_data::Result;
 use chess_data::{discover_shards, read_shard};
 use rand::{SeedableRng, seq::SliceRandom};
 use rand_chacha::ChaCha8Rng;
 
-use chess_network::{ModelConfig, policy_inputs::PolicyInputs};
+use chess_network::ModelConfig;
 
 pub struct Row {
-    board: chess_encoding::Board,
-    black: bool,
-    moves: Vec<(u16, u16)>,
-    reply: Option<crate::reply::Reply>,
-    total_visits: f32,
+    pub(crate) board: chess_encoding::Board,
+    pub(crate) black: bool,
+    pub(crate) moves: Vec<(u16, u16)>,
+    pub(crate) reply: Option<crate::reply::Reply>,
+    pub(crate) total_visits: f32,
     pub value: [f32; 3],
-    use_value: bool,
+    pub(crate) use_value: bool,
 }
 
 pub struct Dataset {
@@ -33,60 +29,6 @@ pub struct Dataset {
     pub value_labels_per_game: Vec<usize>,
     pub test_ids: Vec<u64>,
     pub estimated_generation_seconds: f64,
-}
-
-pub struct TrainingPlan<'a> {
-    pub datasets: &'a [Dataset],
-    pub held_out: &'a Dataset,
-    pub sources: Vec<Source<'a, Row>>,
-    pub steps: usize,
-}
-
-impl<'a> TrainingPlan<'a> {
-    pub fn new(config: &Config, datasets: &'a [Dataset]) -> Result<Self> {
-        let held_out = datasets
-            .last()
-            .ok_or("at least one training source is required")?;
-        let mut sources = Vec::with_capacity(datasets.len());
-        let mut steps = 0usize;
-        for (source, data) in config.sources.iter().zip(datasets) {
-            let plan = Source::new(&data.train, source.epochs, config.batch_size.get())
-                .map_err(|error| format!("dataset {}: {error}", source.dataset.display()))?;
-            steps = steps
-                .checked_add(plan.steps)
-                .ok_or("total optimizer steps overflow")?;
-            sources.push(plan);
-        }
-        Ok(Self {
-            datasets,
-            held_out,
-            sources,
-            steps,
-        })
-    }
-
-    pub fn batches(
-        &self,
-        config: &Config,
-        device: &Device,
-    ) -> impl Iterator<Item = candle_core::Result<Batch>> {
-        let mut rows = Vec::with_capacity(config.batch_size.get());
-        let mut examples = interleave::examples(&self.sources, config.seed);
-        // Each source contributes its batch sizes, including tails. Examples come from the mix.
-        self.sources
-            .iter()
-            .flat_map(Source::batch_sizes)
-            .map(move |size| {
-                rows.clear();
-                rows.extend(examples.by_ref().take(size));
-                assert_eq!(rows.len(), size);
-                let mut batch = Batch::new(rows.iter().copied(), device, config.model)?;
-                if config.square_policy_weight > 0. {
-                    batch.square_policy = Some(square_policy_targets(&rows, device)?);
-                }
-                Ok(batch)
-            })
-    }
 }
 
 pub fn load_sources(config: &Config) -> Result<Vec<Dataset>> {
@@ -165,7 +107,7 @@ fn sample_positions(
 
 fn load(
     shards: &[PathBuf],
-    config: &crate::config::Config,
+    config: &Config,
     train_positions: usize,
     retain_holdout: bool,
 ) -> Result<Dataset> {
@@ -279,83 +221,6 @@ fn encode_row(
     })
 }
 
-fn square_policy_targets(rows: &[&Row], device: &Device) -> candle_core::Result<Tensor> {
-    let mut targets = vec![0.0f32; rows.len() * 64 * 2];
-    for (board, row) in rows.iter().enumerate() {
-        for &(mv, visits) in &row.moves {
-            let (from, to, _) = chess_encoding::unpack_move(mv);
-            let mass = f32::from(visits) / row.total_visits;
-            targets[(board * 64 + usize::from(from)) * 2] += mass;
-            targets[(board * 64 + usize::from(to)) * 2 + 1] += mass;
-        }
-    }
-    Tensor::from_vec(targets, (rows.len(), 64, 2), device)
-}
-
-pub struct Batch {
-    pub size: usize,
-    pub inputs: PolicyInputs,
-    pub mask: Tensor,
-    pub policy: Tensor,
-    pub square_policy: Option<Tensor>,
-    pub value: Option<Tensor>,
-    pub reply: Option<crate::reply::Targets>,
-    pub value_indices: Option<Tensor>,
-    pub value_count: usize,
-    pub uniform_loss: f64,
-}
-
-impl Batch {
-    pub fn new<'a>(
-        rows: impl ExactSizeIterator<Item = &'a Row> + Clone,
-        device: &Device,
-        model: ModelConfig,
-    ) -> candle_core::Result<Self> {
-        let size = rows.len();
-        let moves = rows.clone().map(|row| row.moves.iter().map(|&(mv, _)| mv));
-        let boards = rows.clone().map(|r| (&r.board, r.black));
-        let inputs = PolicyInputs::from_boards(boards, moves, model, device)?;
-        let width = inputs.move_width();
-        let mut mask = vec![-1e9_f32; size * width];
-        let mut policy = vec![0f32; size * width];
-        let mut value = Vec::with_capacity(size);
-        let mut value_indices = Vec::new();
-        let mut uniform_loss = 0.;
-        for (i, row) in rows.clone().enumerate() {
-            if row.use_value {
-                value.extend_from_slice(&row.value);
-                value_indices.push(i as u32);
-            }
-            uniform_loss += (row.moves.len() as f64).ln();
-            for (j, &(_, visits)) in row.moves.iter().enumerate() {
-                let index = i * width + j;
-                mask[index] = 0.;
-                policy[index] = f32::from(visits) / row.total_visits;
-            }
-        }
-        let shape = (size, width);
-        let value_count = value_indices.len();
-        Ok(Self {
-            size,
-            inputs,
-            mask: Tensor::from_vec(mask, shape, device)?,
-            square_policy: None,
-            policy: Tensor::from_vec(policy, shape, device)?,
-            value: (value_count > 0)
-                .then(|| Tensor::from_vec(value, (value_count, 3), device))
-                .transpose()?,
-            value_indices: if (1..size).contains(&value_count) {
-                Some(Tensor::from_vec(value_indices, value_count, device)?)
-            } else {
-                None
-            },
-            reply: crate::reply::Targets::batch(rows.map(|row| row.reply.as_ref()), device)?,
-            value_count,
-            uniform_loss,
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -401,35 +266,6 @@ mod tests {
         assert_eq!((uniform.train.len(), weighted.train.len()), (300, 300));
         assert_eq!(uniform.test_ids, weighted.test_ids);
         assert!(draws(&weighted) < draws(&uniform));
-        Ok(())
-    }
-
-    #[test]
-    fn square_policy_sums_visits_across_moves_and_promotions() -> Result<()> {
-        use chess_encoding::pack_move;
-        let row = Row {
-            board: Board::empty(0, 64, 0, 1)?,
-            black: false,
-            moves: vec![
-                (pack_move(48, 56, 1), 1),
-                (pack_move(48, 56, 4), 2),
-                (pack_move(49, 56, 3), 1),
-            ],
-            total_visits: 4.,
-            value: [0., 1., 0.],
-            use_value: true,
-            reply: None,
-        };
-        let mut expected = vec![[0., 0.]; 64];
-        expected[48][0] = 0.75;
-        expected[49][0] = 0.25;
-        expected[56][1] = 1.;
-        assert_eq!(
-            square_policy_targets(&[&row], &Device::Cpu)?
-                .get(0)?
-                .to_vec2::<f32>()?,
-            expected
-        );
         Ok(())
     }
 

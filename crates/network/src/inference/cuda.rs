@@ -216,10 +216,12 @@ fn forward(net: &Net, inputs: &[Tensor; 2]) -> Result<(Tensor, Tensor)> {
     let (policy, value) =
         if net.config.inference_precision.dtype() == DType::BF16 && net.config.policy_width == 32 {
             let encoded = net.encode(&positions)?;
-            let policy = net.policy_from_scores(&encoded, &promotions, &promotes, |q, k| {
-                q.apply_op3_no_bwd(k, &indices, &policy::LegalDots)?
-                    .affine(32f64.sqrt().recip(), 0.)
-            })?;
+            let policy =
+                net.policy
+                    .logits_with_scores(&encoded, &promotions, &promotes, |q, k| {
+                        q.apply_op3_no_bwd(k, &indices, &policy::LegalDots)?
+                            .affine(32f64.sqrt().recip(), 0.)
+                    })?;
             (policy, net.value.logits(&encoded)?)
         } else {
             net.forward(&positions, &indices, &promotions, &promotes)?

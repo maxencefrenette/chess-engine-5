@@ -1,6 +1,7 @@
 use candle_core::{Device, Result, Tensor};
 
-use crate::{Net, SQUARES, move_indices};
+use crate::{AttackMaps, INPUTS, Net, SQUARES, attacks};
+use chess_encoding::Board;
 
 pub struct PolicyInputs {
     positions: Tensor,
@@ -11,7 +12,7 @@ pub struct PolicyInputs {
 
 impl PolicyInputs {
     pub fn from_boards<'a>(
-        boards: impl ExactSizeIterator<Item = (&'a chess_encoding::Board, bool)>,
+        boards: impl ExactSizeIterator<Item = (&'a Board, bool)>,
         moves: impl ExactSizeIterator<Item = impl ExactSizeIterator<Item = u16>> + Clone,
         model: crate::ModelConfig,
         device: &Device,
@@ -28,7 +29,7 @@ impl PolicyInputs {
         }
         let mut features = Vec::with_capacity(size * SQUARES * model.input_channels());
         for (board, black) in boards {
-            crate::encode_position(&mut features, board, black, model.encoding.maps());
+            encode_position(&mut features, board, black, model.encoding.maps());
         }
         Self::from_tensor(
             Tensor::from_vec(features, (size, SQUARES, model.input_channels()), device)?,
@@ -82,4 +83,47 @@ impl PolicyInputs {
             &self.promotes,
         )
     }
+}
+
+/// Append 64 square tokens from the v1 packed-board representation.
+pub fn encode_position(
+    output: &mut Vec<f32>,
+    snapshot: &Board,
+    black_to_move: bool,
+    attack_maps: AttackMaps,
+) {
+    let channels = attack_maps.channels();
+    let masks = if channels == 0 {
+        [0; 14]
+    } else {
+        attacks::features(snapshot, black_to_move)
+    };
+    for square in 0..SQUARES {
+        let piece = snapshot.piece(square);
+        let mut token = [0.; INPUTS];
+        token[piece as usize] = 1.;
+        token[13] = f32::from(black_to_move);
+        for bit in 0..4 {
+            token[14 + bit] = f32::from((snapshot.castling() >> bit) & 1);
+        }
+        token[18] = f32::from(snapshot.ep_square() as usize == square);
+        token[19] = f32::from(snapshot.halfmove_clock()) / 100.;
+        token[20] = f32::from(snapshot.repetitions()) - 1.;
+        output.extend(token);
+        output.extend(
+            masks[..channels]
+                .iter()
+                .map(|&mask| ((mask >> square) & 1) as f32),
+        );
+    }
+}
+
+pub fn move_indices(mv: u16) -> (u32, u32, f32) {
+    let (from, to, promotion) = chess_encoding::unpack_move(mv);
+    let (from, to, promotion) = (u32::from(from), u32::from(to), u32::from(promotion));
+    (
+        from * 64 + to,
+        to * 4 + promotion.saturating_sub(1),
+        f32::from(promotion != 0),
+    )
 }

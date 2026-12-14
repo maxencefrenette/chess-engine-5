@@ -4,11 +4,7 @@ use candle_core::Tensor;
 use chess_network::checkpoint;
 use serde::Serialize;
 
-use crate::{
-    config::Config,
-    data::{Result, TrainingPlan},
-    model::Losses,
-};
+use crate::{config::Config, data::Result, model::Losses, plan::TrainingPlan};
 
 const GENERATION_BUDGET_WEIGHT: f64 = 1.0;
 const METRICS_INTERVAL: usize = 10;

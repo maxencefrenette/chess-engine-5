@@ -8,12 +8,14 @@ struct Cli {
     config: chess_config::ConfigArgs,
 }
 
+mod batch;
 mod config;
 mod data;
 mod interleave;
 mod metrics;
 mod model;
 mod packed_adamw;
+mod plan;
 mod reply;
 mod train;
 
