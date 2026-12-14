@@ -1,16 +1,97 @@
-use super::{ActiveGame, Opening, Outcome, SearchSettings};
-use crate::{mcts::Leaf, model_evaluator::Input};
+use super::openings::{Opening, scaled_visits};
+use crate::{
+    chess::{Color, Game, Outcome},
+    mcts::{Leaf, Search},
+    model_evaluator::Input,
+    settings::SearchSettings,
+};
 use chess_network::inference::Prediction;
-use std::{collections::BTreeMap, num::NonZeroU16, ops::Range, sync::Mutex};
+use std::{
+    collections::BTreeMap,
+    num::{NonZeroU16, NonZeroU32},
+    ops::Range,
+    sync::Mutex,
+};
+
+struct ActiveGame {
+    visits: [NonZeroU32; 2],
+    id: u64,
+    game: Game,
+    // Each player can reuse only predictions from its own searches.
+    searches: [Search; 2],
+}
+
+impl ActiveGame {
+    fn new(id: u64, openings: &[Opening], ratio: f64) -> Self {
+        let opening = &openings[(id / 2) as usize];
+        Self {
+            id,
+            game: opening.game.clone(),
+            visits: [opening.visits, scaled_visits(opening.visits, ratio)],
+            searches: std::array::from_fn(|_| Search::new()),
+        }
+    }
+
+    fn candidate_color(&self) -> Color {
+        if self.id.is_multiple_of(2) {
+            Color::White
+        } else {
+            Color::Black
+        }
+    }
+
+    fn player(&self) -> usize {
+        usize::from(self.game.turn() == self.candidate_color())
+    }
+
+    fn play(&mut self, settings: &[SearchSettings; 2]) -> Option<Outcome> {
+        let player = self.player();
+        let mv = self.searches[player].best_move(settings[player].root_move);
+        self.game.play_legal(mv);
+        let outcome = self.game.outcome();
+        if outcome.is_none() {
+            for (side, tree) in self.searches.iter_mut().enumerate() {
+                if settings[side].reuse_subtree {
+                    tree.advance_root(mv);
+                } else if side == player {
+                    *tree = Search::new();
+                }
+            }
+        }
+        outcome
+    }
+}
 
 pub(super) struct Work {
-    pub ids: Range<u64>,
-    pub results: BTreeMap<u64, usize>,
+    ids: Range<u64>,
+    results: BTreeMap<u64, usize>,
 }
 
 impl Work {
+    pub fn new(limit: u64) -> Self {
+        Self {
+            ids: 0..limit,
+            results: BTreeMap::new(),
+        }
+    }
+
     // Keep stopping decisions independent of game completion order.
-    pub fn take_pair(&mut self, pair: u64) -> Option<[usize; 2]> {
+    pub fn score_ready_pairs(
+        &mut self,
+        score: &mut super::MatchScore<'_>,
+    ) -> std::io::Result<bool> {
+        while let Some(pair) = score.next_pair() {
+            let Some(points) = self.take_pair(pair) else {
+                return Ok(false);
+            };
+            score.record(points)?;
+            // An early gainer only needs enough additional pairs to reach the floor.
+            self.ids.end = 2 * score.max_pairs();
+        }
+        Ok(true)
+    }
+
+    fn take_pair(&mut self, pair: u64) -> Option<[usize; 2]> {
         let first = 2 * pair;
         self.results.get(&first)?;
         let second = self.results.remove(&(first + 1))?;
@@ -102,8 +183,74 @@ impl Group {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chess::Game;
-    use std::num::NonZeroU32;
+
+    #[test]
+    fn paired_games_start_from_the_same_opening_with_colors_swapped() {
+        let opening = Game::from_fen("r3k2r/8/8/8/3pP3/8/8/R3K2R b KQkq e3 0 15").unwrap();
+        let openings = [601, 999].map(|n| Opening {
+            game: opening.clone(),
+            visits: NonZeroU32::new(n).unwrap(),
+        });
+        for id in 0..4 {
+            let expected = [601, 999][id as usize / 2];
+            let equal = ActiveGame::new(id, &openings, 1.0);
+            assert_eq!(equal.visits.map(NonZeroU32::get), [expected; 2]);
+            let scaled = ActiveGame::new(id, &openings, 2.0);
+            assert_eq!(scaled.visits.map(NonZeroU32::get), [expected, expected * 2]);
+        }
+        let mut first = ActiveGame::new(0, &openings, 1.0);
+        let second = ActiveGame::new(1, &openings, 1.0);
+        assert_eq!(first.game.turn(), Color::Black);
+        assert_eq!(second.game.turn(), Color::Black);
+        assert_eq!(first.player(), 0);
+        assert_eq!(second.player(), 1);
+        assert_eq!(
+            first.game.snapshot(&first.game.legal_moves()),
+            second.game.snapshot(&second.game.legal_moves())
+        );
+        let mv = first.game.legal_moves()[0];
+        first.game.play_legal(mv);
+        assert_eq!(second.game.turn(), Color::Black);
+        assert_eq!(openings[0].game.turn(), Color::Black);
+    }
+
+    #[test]
+    fn early_gainer_keeps_its_pass_and_reports_all_pairs_at_the_floor()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use crate::{
+            matches::{MatchScore, Mode, Options, score::nelo_summary},
+            sprt,
+        };
+        use chess_config::TomlConfig;
+        let mut options = Options::from_repo_file("eval-model.toml")?;
+        options.max_pairs = 20;
+        options.min_passed_gainer_pairs = 6;
+        options.sprt.gainer = sprt::Config {
+            lower_nelo: 0.,
+            upper_nelo: 20.,
+            alpha: 0.49,
+            beta: 0.49,
+        };
+        let mut score = MatchScore::new(&options, Mode::Gainer)?;
+        let mut work = Work::new(2 * options.max_pairs);
+        work.results.extend([(0, 2), (1, 2)]);
+        assert!(!work.score_ready_pairs(&mut score)?);
+        assert_eq!(work.ids.end, 12);
+
+        // Later losses would reverse the verdict if the SPRT were still active.
+        work.results.extend((2..14).map(|id| (id, 0)));
+        assert!(work.score_ready_pairs(&mut score)?);
+        assert_eq!(work.results.len(), 2);
+        let counts = [5, 0, 0, 0, 1];
+        assert!(options.sprt.gainer.llr(counts)? < options.sprt.gainer.boundaries().0);
+        assert!(score.summary([0; 2]).starts_with(&format!(
+            "accepted H1 (+20 nElo) at pair 1: pairs=6 candidate W/D/L=[2, 0, 10] nElo={}",
+            nelo_summary(counts, None)
+        )));
+        let result = score.finish([0; 2], [NonZeroU32::MIN; 2])?;
+        assert_eq!(result.counts, counts);
+        Ok(())
+    }
 
     #[test]
     fn score_waits_for_both_games_of_the_next_pair() {

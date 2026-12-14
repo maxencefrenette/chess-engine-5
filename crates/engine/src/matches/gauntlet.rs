@@ -3,7 +3,7 @@ use std::{collections::HashSet, error::Error, num::NonZeroU64, path::PathBuf};
 use chess_config::{PartialConfig, TomlConfig};
 use serde::de::DeserializeOwned;
 
-use super::{Mode, ModelEvaluator, Options, SearchSettings, load_openings, nelo_summary, play};
+use super::{Mode, ModelEvaluator, Options, SearchSettings, openings, play, score::nelo_summary};
 
 #[chess_config::toml_config]
 #[serde(bound(deserialize = "T: DeserializeOwned"))]
@@ -83,7 +83,7 @@ impl Gauntlet {
             }
         }
         options.max_pairs = self.pairs.get();
-        let openings = load_openings(&options, seed)?;
+        let openings = openings::load(&options, seed)?;
         let baseline = ModelEvaluator::load(&options.baseline_dir, options.device)?;
         println!("baseline={}", options.baseline_dir.display());
         let mut results = Vec::new();
