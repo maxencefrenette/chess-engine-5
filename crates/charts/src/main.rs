@@ -1,8 +1,10 @@
-use chess_charts::{Result, loss_categorical, loss_numeric, nelo_categorical, nelo_numeric};
+use chess_charts::{
+    Gauntlet, Result, loss_categorical, loss_numeric, nelo_categorical, nelo_numeric,
+};
 use serde::de::DeserializeOwned;
 use std::{env, path::Path};
 
-const USAGE: &str = "usage: chess-charts TYPE OUTPUT.svg X_LABEL INPUT.csv
+const USAGE: &str = "usage: chess-charts TYPE [model|search] OUTPUT.svg X_LABEL INPUT.csv
 
 TYPE               CSV columns
 nelo-numeric       x,nelo,lower,upper
@@ -11,7 +13,9 @@ loss-numeric       x,loss
 loss-categorical   label,loss
 
 Numeric x values must be finite. Categories follow CSV order.
-Supply 95% confidence bounds for nElo. For single-run total loss, charts use
+For nElo, specify model or search and supply match-only 95% bounds.
+Model adds training variance for one run against a fixed checkpoint.
+Search retains the supplied bounds. For single-run total loss, charts use
 approximate 95% bounds of loss ± 1.96 × loss_stddev from config/eval-model.toml.";
 
 fn read_csv<T: DeserializeOwned>(path: &str) -> Result<Vec<T>> {
@@ -21,19 +25,36 @@ fn read_csv<T: DeserializeOwned>(path: &str) -> Result<Vec<T>> {
 
 fn run() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
-    if args.is_empty() || args == ["--help"] {
-        println!("{USAGE}");
-        return Ok(());
-    }
-    let [kind, output, x_label, input] = args.as_slice() else {
-        return Err(USAGE.into());
-    };
-    let path = Path::new(output);
-    match kind.as_str() {
-        "nelo-numeric" => nelo_numeric(path, x_label, &read_csv(input)?),
-        "nelo-categorical" => nelo_categorical(path, x_label, &read_csv(input)?),
-        "loss-numeric" => loss_numeric(path, x_label, &read_csv(input)?),
-        "loss-categorical" => loss_categorical(path, x_label, &read_csv(input)?),
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    match args.as_slice() {
+        [] | ["--help"] => {
+            println!("{USAGE}");
+            Ok(())
+        }
+        [
+            kind @ ("nelo-numeric" | "nelo-categorical"),
+            mode,
+            output,
+            label,
+            input,
+        ] => {
+            let gauntlet = match *mode {
+                "model" => Gauntlet::Model,
+                "search" => Gauntlet::Search,
+                _ => return Err(USAGE.into()),
+            };
+            if *kind == "nelo-numeric" {
+                nelo_numeric(Path::new(output), label, gauntlet, &read_csv(input)?)
+            } else {
+                nelo_categorical(Path::new(output), label, gauntlet, &read_csv(input)?)
+            }
+        }
+        ["loss-numeric", output, label, input] => {
+            loss_numeric(Path::new(output), label, &read_csv(input)?)
+        }
+        ["loss-categorical", output, label, input] => {
+            loss_categorical(Path::new(output), label, &read_csv(input)?)
+        }
         _ => Err(USAGE.into()),
     }
 }

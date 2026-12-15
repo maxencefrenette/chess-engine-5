@@ -41,15 +41,31 @@ pub struct CategoricalLoss {
     pub loss: f64,
 }
 
-pub fn nelo_numeric(path: &Path, x_label: &str, rows: &[NumericNelo]) -> Result<()> {
+#[derive(Clone, Copy)]
+pub enum Gauntlet {
+    Model,
+    Search,
+}
+
+pub fn nelo_numeric(
+    path: &Path,
+    x_label: &str,
+    gauntlet: Gauntlet,
+    rows: &[NumericNelo],
+) -> Result<()> {
     let points = rows
         .iter()
         .map(|r| Point::nelo(r.x, r.nelo, r.lower, r.upper))
         .collect();
-    draw(path, x_label, Metric::Nelo, Axis::Numeric, points)
+    draw(path, x_label, Metric::Nelo(gauntlet), Axis::Numeric, points)
 }
 
-pub fn nelo_categorical(path: &Path, x_label: &str, rows: &[CategoricalNelo]) -> Result<()> {
+pub fn nelo_categorical(
+    path: &Path,
+    x_label: &str,
+    gauntlet: Gauntlet,
+    rows: &[CategoricalNelo],
+) -> Result<()> {
     let labels = rows.iter().map(|r| r.label.as_str()).collect();
     let points = rows
         .iter()
@@ -59,28 +75,27 @@ pub fn nelo_categorical(path: &Path, x_label: &str, rows: &[CategoricalNelo]) ->
     draw(
         path,
         x_label,
-        Metric::Nelo,
+        Metric::Nelo(gauntlet),
         Axis::Categories(labels),
         points,
     )
 }
 
 #[derive(Deserialize, TomlConfig)]
-struct LossCalibration {
+struct Calibration {
     loss_stddev: f64,
+    training_nelo_stddev: f64,
 }
 
-fn loss_margin() -> Result<f64> {
-    let calibration = LossCalibration::from_repo_file("eval-model.toml")?;
-    if !calibration.loss_stddev.is_finite() || calibration.loss_stddev < 0.0 {
-        return Err("loss_stddev must be finite and nonnegative".into());
+fn margin(stddev: f64) -> Result<f64> {
+    if !stddev.is_finite() || stddev < 0.0 {
+        return Err("standard deviation must be finite and nonnegative".into());
     }
-    // Normal approximation for one training run at each point.
-    Ok(1.96 * calibration.loss_stddev)
+    Ok(1.96 * stddev)
 }
 
 pub fn loss_numeric(path: &Path, x_label: &str, rows: &[NumericLoss]) -> Result<()> {
-    let margin = loss_margin()?;
+    let margin = margin(Calibration::from_repo_file("eval-model.toml")?.loss_stddev)?;
     let points = rows
         .iter()
         .map(|r| Point::loss(r.x, r.loss, margin))
@@ -89,7 +104,7 @@ pub fn loss_numeric(path: &Path, x_label: &str, rows: &[NumericLoss]) -> Result<
 }
 
 pub fn loss_categorical(path: &Path, x_label: &str, rows: &[CategoricalLoss]) -> Result<()> {
-    let margin = loss_margin()?;
+    let margin = margin(Calibration::from_repo_file("eval-model.toml")?.loss_stddev)?;
     let labels = rows.iter().map(|r| r.label.as_str()).collect();
     let points = rows
         .iter()
@@ -117,6 +132,12 @@ impl Point {
         Self { x, y, lower, upper }
     }
 
+    // One independently trained candidate against a fixed checkpoint.
+    fn include_training_noise(&mut self, training_margin: f64) {
+        self.lower = self.y - (self.y - self.lower).hypot(training_margin);
+        self.upper = self.y + (self.upper - self.y).hypot(training_margin);
+    }
+
     fn loss(x: f64, y: f64, margin: f64) -> Self {
         Self {
             x,
@@ -132,10 +153,9 @@ enum Axis<'a> {
     Categories(Vec<&'a str>),
 }
 
-#[derive(PartialEq)]
 enum Metric {
     Loss,
-    Nelo,
+    Nelo(Gauntlet),
 }
 
 fn range(values: impl Iterator<Item = f64>) -> Result<Range<f64>> {
@@ -172,15 +192,23 @@ fn numeric_ticks(points: &[Point], x: &Range<f64>) -> Vec<(f64, String)> {
     ticks
 }
 
-fn y_range(points: &[Point], zero: Option<f64>) -> Result<Range<f64>> {
+fn prepare_y_axis(points: &mut [Point], metric: &Metric) -> Result<Range<f64>> {
     if points.is_empty() {
         return Err("chart needs at least one point".into());
     }
-    for point in points {
+    for point in points.iter() {
         if !(point.lower <= point.y && point.y <= point.upper) {
             return Err("expected lower <= estimate <= upper".into());
         }
     }
+    if let Metric::Nelo(Gauntlet::Model) = metric {
+        let training_margin =
+            margin(Calibration::from_repo_file("eval-model.toml")?.training_nelo_stddev)?;
+        for point in points.iter_mut() {
+            point.include_training_noise(training_margin);
+        }
+    }
+    let zero = matches!(metric, Metric::Nelo(_)).then_some(0.0);
     range(points.iter().flat_map(|p| [p.lower, p.upper]).chain(zero))
 }
 
@@ -191,8 +219,7 @@ fn draw(
     axis: Axis,
     mut points: Vec<Point>,
 ) -> Result<()> {
-    let zero = (metric == Metric::Nelo).then_some(0.0);
-    let y = y_range(&points, zero)?;
+    let y = prepare_y_axis(&mut points, &metric)?;
 
     let numeric = matches!(axis, Axis::Numeric);
     let (x, width, ticks) = match axis {
@@ -219,7 +246,8 @@ fn draw(
     };
 
     let (name, y_label) = match metric {
-        Metric::Nelo => ("nElo", "nElo (95% CI)"),
+        Metric::Nelo(Gauntlet::Model) => ("nElo", "nElo (95% CI, match + training)"),
+        Metric::Nelo(Gauntlet::Search) => ("nElo", "nElo (95% CI, match only)"),
         Metric::Loss => ("Loss", "Loss (95% CI)"),
     };
     let root = SVGBackend::new(path, (width, 420)).into_drawing_area();
@@ -256,9 +284,9 @@ fn draw(
                 .pos(Pos::new(HPos::Center, VPos::Top)),
         ))?;
     }
-    if let Some(zero) = zero {
+    if matches!(metric, Metric::Nelo(_)) {
         chart.draw_series([PathElement::new(
-            [(x.start, zero), (x.end, zero)],
+            [(x.start, 0.0), (x.end, 0.0)],
             INK.mix(0.4),
         )])?;
     }
@@ -286,4 +314,26 @@ fn draw(
     frame(&root, chart.plotting_area())?;
     root.present()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn search_keeps_match_bounds() -> Result<()> {
+        let mut points = [Point::nelo(1.0, 5.0, -10.0, 21.0)];
+        prepare_y_axis(&mut points, &Metric::Nelo(Gauntlet::Search))?;
+        assert_eq!((points[0].lower, points[0].upper), (-10.0, 21.0));
+        Ok(())
+    }
+
+    #[test]
+    fn model_margins_combine_independent_errors_on_each_side() {
+        let mut point = Point::nelo(-10.0, -2.0, -5.0, 2.0);
+        point.include_training_noise(4.0);
+        assert_eq!(point.lower, -7.0);
+        assert_eq!(point.y, -2.0);
+        assert_eq!(point.upper, -2.0 + 32_f64.sqrt());
+    }
 }

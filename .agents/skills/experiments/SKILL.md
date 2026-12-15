@@ -23,6 +23,8 @@ Treat a sweep as one experiment. Start all variants from the same baseline setti
 
 Use a gauntlet to compare multiple candidates by their estimated nElo against a common baseline. Run `mise run eval-model -- gauntlet PLAN.toml` for checkpoints or `mise run eval-search -- gauntlet PLAN.toml` for search settings.
 
+For `nelo-numeric` and `nelo-categorical` charts, supply the match-only 95% bounds. Use `model` after the chart type to include training variance for one run per candidate against a fixed checkpoint, or `search` for match uncertainty alone.
+
 ## Ablations
 
 When an experiment removes significant complexity, its promotion match may use non-regression in place of gainer. Follow the experiment category’s usual procedure. Example ablations:

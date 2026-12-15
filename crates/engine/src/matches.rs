@@ -40,6 +40,8 @@ pub struct Options {
     pub device: chess_config::DeviceConfig,
     #[range(min = 0.0)]
     pub loss_stddev: f64,
+    #[range(min = 0.0)]
+    pub training_nelo_stddev: f64,
     batch: u16,
     search_threads: NonZeroUsize,
     leaves_per_game: NonZeroU16,

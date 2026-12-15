@@ -8,8 +8,10 @@ baseline_visits_per_move = [600, 1000]
 max_pairs = 10000
 min_passed_gainer_pairs = 500
 
-# Run-to-run variation in loss
+# Standard deviation of total held-out loss across training runs.
 loss_stddev = 0.002496
+# Standard deviation of playing strength in nElo across training runs, corrected for match noise.
+training_nelo_stddev = 16.9
 
 [sprt.gainer]
 lower_nelo = 0.0
