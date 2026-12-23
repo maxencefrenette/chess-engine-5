@@ -17,6 +17,12 @@ Match each run to 60 minutes (±5%) as reported by `mise run train`. The budget 
 
 Reserve held-out games first. For each source, take whole training games in seeded random order until reaching `num_positions`, including the game that crosses the target. Charge every position in those games once, even if later filtered, subsampled or repeated. Held-out games and unused surplus games are free and must not supply training targets or influence training selection. By default, train on every acquired position.
 
+## Matched training seeds
+
+For recipe changes, choose the candidate first, then draw one fresh random training seed independent of screening. Train both the baseline recipe and the candidate from scratch with `mise run train -- --set seed="$seed"`, using separate output directories. Share the self-play pool unless the experiment changes the data.
+
+Use the freshly trained baseline as `$control_dir` for the promotion SPRT, including ablations. Never retry a failed comparison with another seed. Data refreshes, successor checks, and changes that require no retraining keep their usual opponents.
+
 ## Sweeps
 
 Treat a sweep as one experiment. Start all variants from the same baseline settings and select the most promising candidate for the promotion match.
@@ -49,7 +55,7 @@ mise run eval-model -- data-refresh "$candidate_dir" --matched-speed
 
 Changes the self-play recipe used for data generation, such as search depth, number of visits.
 
-Required evidence: `mise run eval-model -- gainer "$candidate_dir" --matched-speed`
+Required evidence: `mise run eval-model -- gainer "$candidate_dir" --matched-speed --set baseline_dir="$control_dir"`
 
 ### Data mix
 
@@ -57,13 +63,13 @@ Changes which data sources contribute training examples or their relative propor
 
 * Training on EGTB data
 
-Required evidence: `mise run eval-model -- gainer "$candidate_dir" --matched-speed`
+Required evidence: `mise run eval-model -- gainer "$candidate_dir" --matched-speed --set baseline_dir="$control_dir"`
 
 ### Training data usage
 
 Changes which existing examples supervise each output, or when and how often they are presented. This includes position selection, epochs, curriculum order, and target masking.
 
-Required evidence: `mise run eval-model -- gainer "$candidate_dir" --matched-speed`
+Required evidence: `mise run eval-model -- gainer "$candidate_dir" --matched-speed --set baseline_dir="$control_dir"`
 
 ### Model architecture
 
@@ -79,7 +85,7 @@ Examples:
 
 Required evidence:
 
-* `mise run eval-model -- gainer "$candidate_dir"`
+* `mise run eval-model -- gainer "$candidate_dir" --set baseline_dir="$control_dir"`
 * If inference speed is affected: generate self-play with the candidate, train a successor on it, then make sure the next generation doesn't regress `mise run eval-model -- non-regression "$successor_dir" --matched-speed --set baseline_dir="$candidate_dir"`
 
 ### Learning rule
@@ -91,13 +97,13 @@ Changes how predictions and targets produce parameter updates, including optimiz
 Intermediate evidence: Held-out loss is a useful metric to determine if a candidate deserves a full SPRT test.
 Required evidence:
 * Train a budget-matched candidate, reinvesting any training time saved.
-* `mise run eval-model -- gainer "$candidate_dir" --matched-speed`
+* `mise run eval-model -- gainer "$candidate_dir" --matched-speed --set baseline_dir="$control_dir"`
 
 ### Training objective
 
-Changes what the deployed policy or value head is trained to predict, or how training weights errors on those outputs. Examples include sharpening visit targets and changing the relative weights of policy and value loss. Multiple candidates may be run in a match against the baseline.
+Changes what the deployed policy or value head is trained to predict, or how training weights errors on those outputs. Examples include sharpening visit targets and changing the relative weights of policy and value loss.
 
-Required evidence: `mise run eval-model -- gainer "$candidate_dir" --matched-speed`
+Required evidence: `mise run eval-model -- gainer "$candidate_dir" --matched-speed --set baseline_dir="$control_dir"`
 
 ### Inference approximation
 
@@ -108,7 +114,7 @@ Examples:
 
 Required evidence:
 
-* `mise run eval-model -- gainer "$candidate_dir"`
+* Use the incumbent weights for both sides without retraining. Run `mise run eval-model -- gainer "$candidate_dir"`.
 * Generate self-play with the candidate, train a successor on it, then make sure the next generation doesn't regress `mise run eval-model -- non-regression "$successor_dir" --matched-speed --set baseline_dir="$candidate_dir"`
 
 ### Search
@@ -150,6 +156,7 @@ An experiment report must include the following:
 * [optional] svg charts, embedded in the README.md
 
 If a baseline match was run, include:
+* The shared training seed for recipe comparisons
 * The candidate's wins, draws, and losses (W/D/L)
 * Observed nElo with its 95% confidence interval from the final match summary. When a gainer passes early, use its fixed-sample estimate over all pairs at the configured floor.
 * The SPRT verdict (passed, failed, or inconclusive)
