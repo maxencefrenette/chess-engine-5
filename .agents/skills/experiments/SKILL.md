@@ -19,17 +19,17 @@ Reserve held-out games first. For each source, take whole training games in seed
 
 ## Matched training seeds
 
-For recipe changes, choose the candidate first, then draw one fresh random training seed independent of screening. Train both the baseline recipe and the candidate from scratch with `mise run train -- --set seed="$seed"`, using separate output directories. Share the self-play pool unless the experiment changes the data.
+For recipe changes, choose the candidate first, then draw one fresh random training seed independent of screening. Train both recipes from scratch with that seed. Share the self-play pool unless the experiment changes the data.
 
-Use the freshly trained baseline as `$control_dir` for the promotion SPRT, including ablations. Never retry a failed comparison with another seed. Data refreshes, successor checks, and changes that require no retraining keep their usual opponents.
+Use the freshly trained baseline as the control for the promotion SPRT, including ablations. Never retry a failed comparison with another seed. Data refreshes, successor checks, and changes that require no retraining keep their usual opponents.
 
 ## Sweeps
 
 Treat a sweep as one experiment. Start all variants from the same baseline settings and select the most promising candidate for the promotion match.
 
-Use a gauntlet to compare multiple candidates by their estimated nElo against a common baseline. Run `mise run eval-model -- gauntlet PLAN.toml` for checkpoints or `mise run eval-search -- gauntlet PLAN.toml` for search settings.
+Use a gauntlet to compare multiple candidates by their estimated nElo against a common baseline.
 
-For `nelo-numeric` and `nelo-categorical` charts, supply the match-only 95% bounds. Use `model` after the chart type to include training variance for one run per candidate against a fixed checkpoint, or `search` for match uncertainty alone.
+For nElo charts, supply match-only 95% bounds. Include training variance when comparing one training run per candidate against a fixed checkpoint. Search comparisons use match uncertainty alone.
 
 ## Ablations
 
@@ -45,17 +45,13 @@ Assign each experiment exactly one category based on its deliberate intervention
 
 ### Data refresh
 
-Generate fresh self-play with the current baseline and train its successor using the existing recipe. Since this doesn't introduce any complexity, we use looser SPRT bounds of [−5, +10] nElo.
-
-```sh
-mise run eval-model -- data-refresh "$candidate_dir" --matched-speed
-```
+Generate fresh self-play with the current baseline and train its successor using the existing recipe. Compare the successor against the incumbent at matched speed using the data-refresh SPRT bounds of [−5, +10] nElo.
 
 ### Data generation
 
 Changes the self-play recipe used for data generation, such as search depth, number of visits.
 
-Required evidence: `mise run eval-model -- gainer "$candidate_dir" --matched-speed --set baseline_dir="$control_dir"`
+Required evidence: A matched-speed gainer against the fresh control.
 
 ### Data mix
 
@@ -63,13 +59,13 @@ Changes which data sources contribute training examples or their relative propor
 
 * Training on EGTB data
 
-Required evidence: `mise run eval-model -- gainer "$candidate_dir" --matched-speed --set baseline_dir="$control_dir"`
+Required evidence: A matched-speed gainer against the fresh control.
 
 ### Training data usage
 
 Changes which existing examples supervise each output, or when and how often they are presented. This includes position selection, epochs, curriculum order, and target masking.
 
-Required evidence: `mise run eval-model -- gainer "$candidate_dir" --matched-speed --set baseline_dir="$control_dir"`
+Required evidence: A matched-speed gainer against the fresh control.
 
 ### Model architecture
 
@@ -83,10 +79,11 @@ Examples:
 * Input and output representations
 * Smolgen
 
-Required evidence:
+Use `experiment` for the promotion test. Improvements require a gainer and ablations use non-regression.
 
-* `mise run eval-model -- gainer "$candidate_dir" --set baseline_dir="$control_dir"`
-* If inference speed is affected: generate self-play with the candidate, train a successor on it, then make sure the next generation doesn't regress `mise run eval-model -- non-regression "$successor_dir" --matched-speed --set baseline_dir="$candidate_dir"`
+The runner benchmarks both arms. A speed change must exceed 2% and have a 95% time-ratio interval excluding 1. An undeclared change stops the experiment. Training speed changes scale position counts at fixed epochs. Inference speed changes scale visits and require a successor non-regression check after a pass.
+
+Write the report alongside the generated `results.toml`. Only promote after all required checks pass.
 
 ### Learning rule
 
@@ -97,13 +94,13 @@ Changes how predictions and targets produce parameter updates, including optimiz
 Intermediate evidence: Held-out loss is a useful metric to determine if a candidate deserves a full SPRT test.
 Required evidence:
 * Train a budget-matched candidate, reinvesting any training time saved.
-* `mise run eval-model -- gainer "$candidate_dir" --matched-speed --set baseline_dir="$control_dir"`
+* Pass a matched-speed gainer against the fresh control.
 
 ### Training objective
 
 Changes what the deployed policy or value head is trained to predict, or how training weights errors on those outputs. Examples include sharpening visit targets and changing the relative weights of policy and value loss.
 
-Required evidence: `mise run eval-model -- gainer "$candidate_dir" --matched-speed --set baseline_dir="$control_dir"`
+Required evidence: A matched-speed gainer against the fresh control.
 
 ### Inference approximation
 
@@ -112,20 +109,13 @@ Changes how a trained model's predictions are approximated during play, includin
 Examples:
 * Using an inference kernel that slightly changes numerical outputs
 
-Required evidence:
-
-* Use the incumbent weights for both sides without retraining. Run `mise run eval-model -- gainer "$candidate_dir"`.
-* Generate self-play with the candidate, train a successor on it, then make sure the next generation doesn't regress `mise run eval-model -- non-regression "$successor_dir" --matched-speed --set baseline_dir="$candidate_dir"`
+Use `experiment` with the same checks as model architecture. Reuse the incumbent weights for both arms.
 
 ### Search
 
 Changes how search turns predictions into moves during a match, including the PUCT exploration constant and subtree reuse. Changes made only to produce training games belong to Data generation. Time management requires timed games and is outside the scope of `eval-search`.
 
-Use `eval-search` for a gainer with the configured baseline checkpoint and equal total root visits for both players. The baseline always plays with the settings in `config/engine.toml`. The candidate starts with those settings and takes overrides through `--set candidate.KEY=VALUE`.
-
-```sh
-mise run eval-search -- gainer --set candidate.KEY=VALUE
-```
+Use `eval-search` for a gainer with the configured baseline checkpoint and equal total root visits for both players. The baseline always plays with the settings in `config/engine.toml`. Vary only the search settings under study.
 
 ### Behavior-preserving speedup
 
@@ -145,7 +135,7 @@ Deliberately combines two or more independent changes from Data generation throu
 
 ## Updates
 
-When promoting a checkpoint, set `baseline_dir` in `config/eval-model.toml` to the candidate checkpoint directory. Carry forward winning settings in `config/training.toml` and `config/datagen.toml` where applicable. After a successful search-only match, promote the winning engine settings in `config/engine.toml`.
+When promoting a checkpoint, set `baseline_dir` in `config/eval-model.toml` to the candidate checkpoint directory. Carry forward winning settings in `config/model.toml` and `config/datagen.toml` where applicable. After a successful search-only match, promote the winning engine settings in `config/engine.toml`.
 
 ## Report
 

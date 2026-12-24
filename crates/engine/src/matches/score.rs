@@ -1,16 +1,14 @@
-use super::{MatchResult, Mode, Options};
+use super::{MatchResult, Mode, Options, Verdict};
 use crate::sprt;
 use std::{io, num::NonZeroU32};
 
 pub(super) fn nelo_summary(counts: [u64; 5], sprt: Option<&sprt::Config>) -> String {
-    let (estimate, method) = match sprt {
-        Some(config) => (config.estimate(counts), "SPRT-adjusted approximate 95% CI"),
-        None => (
-            sprt::fixed_estimate(counts),
-            "fixed-sample approximate 95% CI",
-        ),
+    let method = if sprt.is_some() {
+        "SPRT-adjusted approximate 95% CI"
+    } else {
+        "fixed-sample approximate 95% CI"
     };
-    match estimate {
+    match estimate(counts, sprt) {
         Some(sprt::Estimate {
             nelo,
             interval: [lower, upper],
@@ -18,6 +16,13 @@ pub(super) fn nelo_summary(counts: [u64; 5], sprt: Option<&sprt::Config>) -> Str
             format!("{nelo:+.1} ({lower:+.1}, {upper:+.1}) [{method}]")
         }
         None => "unavailable (insufficient pair-score variation)".into(),
+    }
+}
+
+fn estimate(counts: [u64; 5], sprt: Option<&sprt::Config>) -> Option<sprt::Estimate> {
+    match sprt {
+        Some(config) => config.estimate(counts),
+        None => sprt::fixed_estimate(counts),
     }
 }
 
@@ -119,7 +124,19 @@ impl<'a> MatchScore<'a> {
             return Err(io::Error::other("match ended with incomplete game pairs"));
         }
         println!("{}", self.summary(max_batches));
+        let verdict = match self.accepted {
+            Some(("H1", _)) => Verdict::Passed,
+            Some(_) => Verdict::Failed,
+            None if self.early_pass.is_some() => Verdict::Passed,
+            None if self.sprt.is_some() => Verdict::Inconclusive,
+            None => Verdict::Fixed,
+        };
+        let estimate = estimate(self.counts, self.sprt);
         Ok(MatchResult {
+            verdict,
+            pairs: self.pairs,
+            nelo: estimate.as_ref().map(|e| e.nelo),
+            ci95: estimate.map(|e| e.interval),
             wdl: self.wdl,
             counts: self.counts,
             candidate_visits,

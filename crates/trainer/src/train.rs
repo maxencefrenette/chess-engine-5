@@ -6,49 +6,64 @@ use chess_network::Net;
 
 use crate::{
     batch::Batch,
-    config::Config,
+    config::TrainingConfig,
     data::{self, Result},
-    metrics::{Evaluation, Metrics},
+    metrics::{Evaluation, Metrics, TrainingResult},
     model::{TrainingModel, playing_losses},
     packed_adamw::PackedAdamW,
     plan::TrainingPlan,
 };
 
-pub fn run(config: Config, device: &Device) -> Result<()> {
-    if config.output_dir.exists() {
-        return Err(format!("output already exists: {}", config.output_dir.display()).into());
+pub fn run(recipe: &crate::Recipe, output: &chess_config::OutputArgs) -> Result<TrainingResult> {
+    let config = &recipe.training;
+    let seed = output.run.seed;
+    println!("Training seed {seed}");
+    if output.output_dir.exists() {
+        return Err(format!("output already exists: {}", output.output_dir.display()).into());
     }
     let setup_started = Instant::now();
-    let datasets = data::load_sources(&config)?;
-    let plan = TrainingPlan::new(&config, &datasets)?;
-    let model = TrainingModel::new(&config, device)?;
+    let datasets = data::load_sources(config, seed)?;
+    let plan = TrainingPlan::new(config, &datasets)?;
+    let device = &output.run.device.try_into()?;
+    let (model, metrics) = fit(config, recipe.model, seed, device, &plan, setup_started)?;
+    let evaluation_started = Instant::now();
+    let tensors = model.playing_weights();
+    let evaluation = evaluate(config, recipe.model, device, &tensors, &plan)?;
+    device.synchronize()?;
+    metrics.save(recipe, tensors, evaluation_started, evaluation, output)
+}
+
+fn fit<'a>(
+    config: &'a TrainingConfig,
+    model_config: chess_network::ModelConfig,
+    seed: u64,
+    device: &Device,
+    plan: &TrainingPlan<'a>,
+    setup_started: Instant,
+) -> Result<(TrainingModel, Metrics<'a>)> {
+    let model = TrainingModel::new(config, model_config, seed, device)?;
     let adamw = &config.optimizer;
     let mut optimizer = PackedAdamW::new(model.trainable_parameters(), adamw.into())?;
 
     device.synchronize()?;
-    let mut metrics = Metrics::start(&config, &plan, setup_started);
-    for (index, batch) in plan.batches(&config, device).enumerate() {
+    let mut metrics = Metrics::start(config, plan, setup_started);
+    for (index, batch) in plan.batches(config, model_config, seed, device).enumerate() {
         let batch = batch?;
-        let losses = model.losses(&batch, &config)?;
         let lr = adamw.learning_rate * adamw.schedule.multiplier(index, plan.steps);
-        optimizer.step(&losses.objective.backward()?, lr)?;
+        let losses = model.step(&batch, config, &mut optimizer, lr)?;
         metrics.record(index + 1, batch.size, lr, losses)?;
     }
     device.synchronize()?;
-    let evaluation_started = Instant::now();
-    let tensors = model.playing_weights();
-    let evaluation = evaluate(&config, device, &tensors, &plan)?;
-    device.synchronize()?;
-    metrics.save(&config, tensors, evaluation_started, evaluation)
+    Ok((model, metrics))
 }
 
 fn evaluate(
-    config: &Config,
+    config: &TrainingConfig,
+    model: chess_network::ModelConfig,
     device: &Device,
     tensors: &HashMap<String, Tensor>,
     plan: &TrainingPlan,
 ) -> Result<Evaluation> {
-    let model = config.model;
     let batch_size = config.batch_size.get();
     // Rebuild with constants so held-out inference doesn't track gradients.
     let builder = VarBuilder::from_tensors(tensors.clone(), DType::F32, device);

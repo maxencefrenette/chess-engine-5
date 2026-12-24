@@ -1,52 +1,77 @@
 use std::{num::NonZeroUsize, path::PathBuf};
 
-use chess_network::ModelConfig;
+use chess_network::{InferenceConfig, ModelConfig};
 
 #[chess_config::toml_config]
 #[derive(serde::Serialize)]
-pub struct Config {
-    pub(crate) output_dir: PathBuf,
-    pub device: chess_config::DeviceConfig,
+pub struct Recipe {
+    pub model: ModelConfig,
+    pub training: TrainingConfig,
+    pub inference: InferenceConfig,
+}
+
+#[chess_config::toml_config]
+#[derive(serde::Serialize, chess_config::Compare)]
+#[scope(training)]
+pub struct TrainingConfig {
+    #[effects(training_speed)]
     pub(crate) batch_size: NonZeroUsize,
+    #[effects(nested)]
     pub(crate) optimizer: AdamWConfig,
     #[range(min = 0.0)]
+    #[effects(training_speed)]
     pub(crate) reply_weight: f64,
     #[range(min = 0.0)]
+    #[effects(training_speed)]
     pub(crate) afterstate_weight: f64,
     #[range(min = 0.0)]
+    #[effects(training_speed)]
     pub(crate) square_policy_weight: f64,
+    #[effects(training_speed)]
     pub(crate) reply_hidden: NonZeroUsize,
-    pub(crate) seed: u64,
     #[range(min = 0.0, max = 1.0)]
+    #[effects(none)]
     pub(crate) root_wdl_fraction: f64,
     #[range(min_exclusive = 0.0)]
+    #[effects(none)]
     pub(crate) value_loss_weight: f64,
-    pub(crate) sources: Vec<TrainingSource>,
-    pub(crate) model: ModelConfig,
+    #[effects(nested)]
+    pub sources: Vec<TrainingSource>,
 }
 
 #[chess_config::toml_config]
-#[derive(serde::Serialize)]
-pub(crate) struct TrainingSource {
-    pub(crate) dataset: PathBuf,
-    pub(crate) num_positions: NonZeroUsize,
+#[derive(serde::Serialize, PartialEq, chess_config::Compare)]
+#[scope(training)]
+pub struct TrainingSource {
+    #[effects(training_speed)]
+    pub dataset: PathBuf,
+    #[effects(none)]
+    pub num_positions: NonZeroUsize,
     #[range(min_exclusive = 0.0)]
-    pub(crate) epochs: f64,
+    #[effects(none)]
+    pub epochs: f64,
 }
 
 #[chess_config::toml_config]
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, chess_config::Compare)]
+#[scope(training)]
 pub(crate) struct AdamWConfig {
     #[range(min_exclusive = 0.0)]
+    #[effects(none)]
     pub(crate) learning_rate: f64,
     #[range(min = 0.0, max_exclusive = 1.0)]
+    #[effects(none)]
     pub(crate) beta1: f64,
     #[range(min = 0.0, max_exclusive = 1.0)]
+    #[effects(none)]
     pub(crate) beta2: f64,
     #[range(min_exclusive = 0.0)]
+    #[effects(none)]
     pub(crate) eps: f64,
     #[range(min = 0.0)]
+    #[effects(none)]
     pub(crate) weight_decay: f64,
+    #[effects(none)]
     pub(crate) schedule: Schedule,
 }
 
@@ -63,7 +88,7 @@ impl From<&AdamWConfig> for candle_nn::ParamsAdamW {
 }
 
 #[chess_config::toml_config]
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, PartialEq)]
 #[serde(tag = "mode", rename_all = "snake_case")]
 pub(crate) enum Schedule {
     Constant {},

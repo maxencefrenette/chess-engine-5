@@ -7,6 +7,7 @@ use crate::{chess::Game, mcts::Leaf, model_evaluator::Input};
 
 struct Shard<'a> {
     config: &'a Config,
+    seed: u64,
     starts: &'a [(Game, u16)],
     visits_per_move: NonZeroU16,
     remaining: Mutex<Range<usize>>,
@@ -38,7 +39,7 @@ impl Group {
                 let game = match next {
                     Some(id) => std::mem::replace(
                         &mut self.active[i],
-                        ActiveGame::new(shard.config.seed, id, shard.starts),
+                        ActiveGame::new(shard.seed, id, shard.starts),
                     ),
                     None => self.active.swap_remove(i),
                 };
@@ -70,6 +71,7 @@ impl Group {
 
 pub(super) fn play_games(
     config: &Config,
+    seed: u64,
     visits_per_move: NonZeroU16,
     ids: Range<usize>,
     starts: &[(Game, u16)],
@@ -78,6 +80,7 @@ pub(super) fn play_games(
     let slots = config.batch.get().min(ids.len());
     let shard = Shard {
         config,
+        seed,
         visits_per_move,
         remaining: Mutex::new(ids),
         starts,
@@ -92,7 +95,7 @@ pub(super) fn play_games(
                 .unwrap()
                 .by_ref()
                 .take(n)
-                .map(|id| ActiveGame::new(config.seed, id, starts))
+                .map(|id| ActiveGame::new(seed, id, starts))
                 .collect(),
             ..Group::default()
         },

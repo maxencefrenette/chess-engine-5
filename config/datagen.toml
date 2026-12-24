@@ -1,11 +1,8 @@
 model = "/data/chess/chess-engine-5/models/whole-games-2026.12.13.VHg7fk/baseline"
-output_dir = "/data/chess/chess-engine-5/training-data"
-device = "cuda"
 games_per_shard = 500
 batch = 256
 leaves_per_game = 4
 search_threads = 2
-seed = 42
 temperature = 0.5
 book = "UHO_Lichess_4560_v1.epd"
 

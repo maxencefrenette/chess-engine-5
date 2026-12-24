@@ -4,7 +4,7 @@ use candle_core::Tensor;
 use chess_network::checkpoint;
 use serde::Serialize;
 
-use crate::{config::Config, data::Result, model::Losses, plan::TrainingPlan};
+use crate::{config::TrainingConfig, data::Result, model::Losses, plan::TrainingPlan};
 
 const GENERATION_BUDGET_WEIGHT: f64 = 1.0;
 const METRICS_INTERVAL: usize = 10;
@@ -62,6 +62,8 @@ struct DatasetMetrics<'a> {
 #[derive(Serialize)]
 struct Summary<'a> {
     #[serde(flatten)]
+    run: chess_config::RunArgs,
+    #[serde(flatten)]
     data: DatasetMetrics<'a>,
     #[serde(flatten)]
     evaluation: Evaluation,
@@ -72,6 +74,19 @@ struct Summary<'a> {
     evaluation_seconds: f64,
     dtype: &'static str,
     layer_norm_backward: bool,
+}
+
+#[derive(Serialize)]
+pub struct TrainingResult {
+    pub train_positions: usize,
+    pub positions_seen: usize,
+    pub optimizer_steps: usize,
+    pub generation_seconds: f64,
+    pub training_seconds: f64,
+    pub budget_seconds: f64,
+    pub test_policy_loss: f64,
+    pub test_wdl_loss: f64,
+    pub test_loss: f64,
 }
 
 pub struct Metrics<'a> {
@@ -87,7 +102,11 @@ pub struct Metrics<'a> {
 }
 
 impl<'a> Metrics<'a> {
-    pub fn start(config: &'a Config, plan: &TrainingPlan<'a>, setup_started: Instant) -> Self {
+    pub fn start(
+        config: &'a TrainingConfig,
+        plan: &TrainingPlan<'a>,
+        setup_started: Instant,
+    ) -> Self {
         let datasets = plan.datasets;
         let held_out = plan.held_out;
         let train_games = datasets.iter().map(|data| data.train_games).sum::<usize>();
@@ -188,17 +207,18 @@ impl<'a> Metrics<'a> {
 
     pub fn save(
         self,
-        config: &Config,
+        recipe: &crate::Recipe,
         tensors: HashMap<String, Tensor>,
         evaluation_started: Instant,
         evaluation: Evaluation,
-    ) -> Result<()> {
+        output: &chess_config::OutputArgs,
+    ) -> Result<TrainingResult> {
         let evaluation_seconds = evaluation_started.elapsed().as_secs_f64();
         let training_seconds = evaluation_started
             .duration_since(self.started)
             .as_secs_f64();
         let planned_steps = self.data.optimizer_steps;
-        let output_dir = &config.output_dir;
+        let output_dir = &output.output_dir;
         let generation_seconds = self.data.estimated_generation_seconds;
         let train_positions = self.data.train_positions;
         let positions_seen = self.positions_seen;
@@ -219,6 +239,7 @@ impl<'a> Metrics<'a> {
         );
 
         let summary = Summary {
+            run: output.run,
             data: self.data,
             evaluation,
             completed_epochs,
@@ -229,7 +250,7 @@ impl<'a> Metrics<'a> {
             dtype: "f32",
             layer_norm_backward: true,
         };
-        checkpoint::save(output_dir, tensors, config, summary)?;
+        checkpoint::save(output_dir, tensors, recipe, summary)?;
         fs::write(output_dir.join("training.csv"), self.csv)?;
         let target_seconds = self.target_seconds;
         let timed_seconds = self.started.elapsed().as_secs_f64() + target_seconds;
@@ -243,6 +264,16 @@ impl<'a> Metrics<'a> {
         println!(
             "training budget: {spent:.2}s spent ({timed_seconds:.2}s timed runtime + {GENERATION_BUDGET_WEIGHT} × {generation_seconds:.2}s estimated generation)"
         );
-        Ok(())
+        Ok(TrainingResult {
+            train_positions,
+            positions_seen,
+            optimizer_steps: planned_steps,
+            generation_seconds,
+            training_seconds,
+            budget_seconds: spent,
+            test_policy_loss: policy,
+            test_wdl_loss: value,
+            test_loss: policy + value,
+        })
     }
 }

@@ -3,9 +3,12 @@ use candle_core::{DType, Result, Tensor};
 use candle_nn::{Init, Linear, Module, VarBuilder, linear_no_bias};
 
 #[chess_config::toml_config]
-#[derive(Clone, Copy, Debug, serde::Serialize)]
+#[derive(Clone, Copy, Debug, serde::Serialize, chess_config::Compare)]
+#[scope(model)]
 pub struct InputEncoding {
+    #[effects(training_speed, inference_speed)]
     pub maps: AttackMaps,
+    #[effects(training_speed, inference_speed)]
     pub pawn_width: usize,
 }
 

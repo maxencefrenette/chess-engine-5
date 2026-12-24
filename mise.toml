@@ -45,3 +45,7 @@ run = "mise run with-cuda -- cargo run --release --locked -p chess-engine --feat
 [tasks.charts]
 description = "Generate consistent SVG charts for experiment reports"
 run = "cargo run --quiet --locked -p chess-charts --"
+
+[tasks.experiment]
+description = "Train and compare model architectures with a shared seed"
+run = "mise run with-cuda -- cargo run --release --locked -p experiment --features cuda --"

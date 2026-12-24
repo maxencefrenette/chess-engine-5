@@ -6,8 +6,10 @@ use candle_nn::{Init, Linear, Module, VarBuilder, linear};
 use crate::ModelConfig;
 
 #[chess_config::toml_config]
-#[derive(Clone, Copy, Debug, serde::Serialize)]
+#[derive(Clone, Copy, Debug, serde::Serialize, chess_config::Compare)]
+#[scope(model)]
 pub struct ValueConfig {
+    #[effects(training_speed, inference_speed)]
     pub hidden: NonZeroUsize,
 }
 

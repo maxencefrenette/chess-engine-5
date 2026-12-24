@@ -1,7 +1,7 @@
 use candle_core::{Device, Tensor};
 use chess_network::{ModelConfig, policy_inputs::PolicyInputs};
 
-use crate::{config::Config, data::Row};
+use crate::{config::TrainingConfig, data::Row};
 
 fn square_policy_targets(rows: &[&Row], device: &Device) -> candle_core::Result<Tensor> {
     let mut targets = vec![0.0f32; rows.len() * 64 * 2];
@@ -28,8 +28,13 @@ pub struct Batch {
 }
 
 impl Batch {
-    pub fn training(rows: &[&Row], device: &Device, config: &Config) -> candle_core::Result<Self> {
-        let mut batch = Self::new(rows.iter().copied(), device, config.model)?;
+    pub fn training(
+        rows: &[&Row],
+        device: &Device,
+        config: &TrainingConfig,
+        model: ModelConfig,
+    ) -> candle_core::Result<Self> {
+        let mut batch = Self::new(rows.iter().copied(), device, model)?;
         if config.square_policy_weight > 0. {
             batch.square_policy = Some(square_policy_targets(rows, device)?);
         }

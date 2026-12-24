@@ -2,7 +2,7 @@ use candle_core::Device;
 
 use crate::{
     batch::Batch,
-    config::Config,
+    config::TrainingConfig,
     data::{Dataset, Result, Row},
     interleave::{self, Source},
 };
@@ -15,7 +15,7 @@ pub struct TrainingPlan<'a> {
 }
 
 impl<'a> TrainingPlan<'a> {
-    pub fn new(config: &Config, datasets: &'a [Dataset]) -> Result<Self> {
+    pub fn new(config: &TrainingConfig, datasets: &'a [Dataset]) -> Result<Self> {
         let held_out = datasets
             .last()
             .ok_or("at least one training source is required")?;
@@ -39,11 +39,13 @@ impl<'a> TrainingPlan<'a> {
 
     pub fn batches(
         &self,
-        config: &Config,
+        config: &TrainingConfig,
+        model: chess_network::ModelConfig,
+        seed: u64,
         device: &Device,
     ) -> impl Iterator<Item = candle_core::Result<Batch>> {
         let mut rows = Vec::with_capacity(config.batch_size.get());
-        let mut examples = interleave::examples(&self.sources, config.seed);
+        let mut examples = interleave::examples(&self.sources, seed);
         // Each source contributes its batch sizes, including tails. Examples come from the mix.
         self.sources
             .iter()
@@ -52,7 +54,7 @@ impl<'a> TrainingPlan<'a> {
                 rows.clear();
                 rows.extend(examples.by_ref().take(size));
                 assert_eq!(rows.len(), size);
-                Batch::training(&rows, device, config)
+                Batch::training(&rows, device, config, model)
             })
     }
 }

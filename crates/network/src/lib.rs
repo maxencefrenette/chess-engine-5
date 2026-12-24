@@ -13,7 +13,9 @@ pub mod value;
 
 pub use attacks::AttackMaps;
 pub use channel_gate::GateConfig;
-pub use config::{InferencePrecision, ModelConfig, SmolgenConfig, SmolgenDimensions};
+pub use config::{
+    InferenceConfig, InferencePrecision, ModelConfig, SmolgenConfig, SmolgenDimensions,
+};
 pub use pawn_files::InputEncoding;
 pub use policy_inputs::{encode_position, move_indices};
 

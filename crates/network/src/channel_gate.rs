@@ -1,7 +1,7 @@
 use candle_core::{Result, Tensor};
 use candle_nn::{Init, Linear, Module, VarBuilder, linear};
 
-#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 pub enum GateConfig {
     Affine { width: std::num::NonZeroUsize },

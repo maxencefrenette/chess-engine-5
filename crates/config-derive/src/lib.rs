@@ -147,3 +147,13 @@ mod tests {
         }
     }
 }
+
+mod effects;
+
+#[proc_macro_derive(Compare, attributes(scope, effects))]
+pub fn compare(input: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(input as DeriveInput);
+    effects::expand(&item)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}

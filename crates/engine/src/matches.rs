@@ -7,7 +7,7 @@ use std::{
 
 use crate::{model_evaluator::ModelEvaluator, settings::SearchSettings, sprt};
 
-mod benchmark;
+pub mod benchmark;
 pub mod gauntlet;
 mod openings;
 mod score;
@@ -37,7 +37,6 @@ struct SprtPresets {
 pub struct Options {
     pub baseline_dir: PathBuf,
     opening_book: String,
-    pub device: chess_config::DeviceConfig,
     #[range(min = 0.0)]
     pub loss_stddev: f64,
     #[range(min = 0.0)]
@@ -58,13 +57,27 @@ pub fn run(
     matched_speed: bool,
     players: [&ModelEvaluator; 2],
     settings: [SearchSettings; 2],
-) -> io::Result<()> {
+) -> io::Result<MatchResult> {
     let openings = openings::load(&options, seed)?;
-    play(&options, &openings, mode, matched_speed, players, settings)?;
-    Ok(())
+    play(&options, &openings, mode, matched_speed, players, settings)
 }
 
-struct MatchResult {
+#[derive(serde::Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Verdict {
+    Passed,
+    Failed,
+    Inconclusive,
+    Fixed,
+}
+
+#[derive(serde::Serialize)]
+pub struct MatchResult {
+    pub verdict: Verdict,
+    pairs: u64,
+    #[serde(rename = "nElo")]
+    nelo: Option<f64>,
+    ci95: Option<[f64; 2]>,
     wdl: [u64; 3],
     counts: [u64; 5],
     candidate_visits: [NonZeroU32; 2],
@@ -78,10 +91,36 @@ fn play(
     players: [&ModelEvaluator; 2],
     settings: [SearchSettings; 2],
 ) -> io::Result<MatchResult> {
-    let mut score = MatchScore::new(options, mode)?;
     let limit = 2 * options.max_pairs;
     let slots = u64::from(options.batch).min(limit) as usize;
     let ratio = benchmark::visit_ratio(options, &settings[0], players, slots, matched_speed)?;
+    play_at_ratio(options, openings, mode, ratio, players, settings)
+}
+
+/// Use a previously measured visit ratio instead of repeating the benchmark.
+pub fn run_at_ratio(
+    options: &Options,
+    seed: u64,
+    mode: Mode,
+    ratio: f64,
+    players: [&ModelEvaluator; 2],
+    settings: SearchSettings,
+) -> io::Result<MatchResult> {
+    let openings = openings::load(options, seed)?;
+    play_at_ratio(options, &openings, mode, ratio, players, [settings; 2])
+}
+
+fn play_at_ratio(
+    options: &Options,
+    openings: &[Opening],
+    mode: Mode,
+    ratio: f64,
+    players: [&ModelEvaluator; 2],
+    settings: [SearchSettings; 2],
+) -> io::Result<MatchResult> {
+    let mut score = MatchScore::new(options, mode)?;
+    let limit = 2 * options.max_pairs;
+    let slots = u64::from(options.batch).min(limit) as usize;
     let candidate_visits = options
         .baseline_visits_per_move
         .map(|n| scaled_visits(n, ratio));

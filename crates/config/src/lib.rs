@@ -82,7 +82,29 @@ fn config_field<'a>(config: &'a mut Value, key: &str) -> Option<&'a mut Value> {
     })
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(clap::Args, Clone, Copy, serde::Serialize)]
+pub struct RunArgs {
+    #[arg(long, default_value = "cuda")]
+    pub device: DeviceConfig,
+    /// Random when omitted. TOML integers must fit in i64.
+    #[arg(
+        long,
+        default_value_t = rand::random_range(0..=i64::MAX as u64),
+        hide_default_value = true,
+        value_parser = clap::value_parser!(u64).range(..=i64::MAX as u64)
+    )]
+    pub seed: u64,
+}
+
+#[derive(clap::Args)]
+pub struct OutputArgs {
+    #[command(flatten)]
+    pub run: RunArgs,
+    #[arg(long)]
+    pub output_dir: std::path::PathBuf,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize, clap::ValueEnum)]
 #[serde(rename_all = "lowercase")]
 pub enum DeviceConfig {
     Cpu,
@@ -106,6 +128,51 @@ impl std::fmt::Display for DeviceConfig {
             Self::Cpu => "cpu",
             Self::Cuda => "cuda",
         })
+    }
+}
+
+pub use chess_config_derive::Compare;
+
+/// A behavior flag describes which computation consumes the changed setting.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct Effects {
+    pub training: bool,
+    pub inference: bool,
+    pub training_speed: bool,
+    pub inference_speed: bool,
+}
+
+impl Effects {
+    pub fn include(&mut self, other: Self) {
+        self.training |= other.training;
+        self.inference |= other.inference;
+        self.training_speed |= other.training_speed;
+        self.inference_speed |= other.inference_speed;
+    }
+}
+
+pub trait Compare {
+    const TRAINING: bool;
+    const INFERENCE: bool;
+    fn effects(&self, other: &Self) -> Effects;
+}
+
+impl<T: Compare> Compare for Vec<T> {
+    const TRAINING: bool = T::TRAINING;
+    const INFERENCE: bool = T::INFERENCE;
+
+    fn effects(&self, other: &Self) -> Effects {
+        let mut effects = Effects::default();
+        for (left, right) in self.iter().zip(other) {
+            effects.include(left.effects(right));
+        }
+        if self.len() != other.len() {
+            effects.training |= T::TRAINING;
+            effects.training_speed |= T::TRAINING;
+            effects.inference |= T::INFERENCE;
+            effects.inference_speed |= T::INFERENCE;
+        }
+        effects
     }
 }
 

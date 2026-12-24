@@ -213,7 +213,7 @@ fn forward(net: &Net, inputs: &[Tensor; 2]) -> Result<(Tensor, Tensor)> {
     let moves = inputs[1].apply_op1_no_bwd(&DecodeMoves)?;
     let (indices, promotions, promotes) = (moves.get(0)?, moves.get(1)?, moves.get(2)?);
     let (policy, value) =
-        if net.config.inference_precision.dtype() == DType::BF16 && net.config.policy_width == 32 {
+        if net.input.weight().dtype() == DType::BF16 && net.config.policy_width == 32 {
             let encoded = net.encode(&positions)?;
             let policy =
                 net.policy

@@ -1,6 +1,5 @@
 #[chess_config::toml_config]
 pub struct EngineConfig {
-    pub device: chess_config::DeviceConfig,
     pub search: SearchSettings,
 }
 

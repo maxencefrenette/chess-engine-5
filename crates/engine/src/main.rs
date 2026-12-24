@@ -19,11 +19,18 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     Search {
+        #[arg(long, default_value = "cuda")]
+        device: chess_config::DeviceConfig,
         model: PathBuf,
         visits: NonZeroU32,
         moves: Vec<String>,
     },
-    SelfPlay(ConfigArgs),
+    SelfPlay {
+        #[command(flatten)]
+        config: ConfigArgs,
+        #[command(flatten)]
+        output: chess_config::OutputArgs,
+    },
     EvalModel {
         #[command(flatten)]
         eval: EvalArgs,
@@ -43,6 +50,8 @@ enum Command {
 
 #[derive(Args)]
 struct EvalArgs {
+    #[arg(long, global = true, default_value = "cuda")]
+    device: chess_config::DeviceConfig,
     /// Opening seed. A random seed is printed when omitted.
     #[arg(long, global = true)]
     seed: Option<u64>,
@@ -88,16 +97,22 @@ fn run() -> Result<(), Box<dyn Error>> {
                 ModelAction::DataRefresh(c) => (Mode::DataRefresh, c),
                 ModelAction::Fixed(c) => (Mode::Fixed, c),
                 ModelAction::Gauntlet { plan } => {
-                    return Gauntlet::models(&plan)?.run(options, seed, settings, matched_speed);
+                    return Gauntlet::models(&plan)?.run(
+                        options,
+                        seed,
+                        eval.device,
+                        settings,
+                        matched_speed,
+                    );
                 }
             };
-            let baseline = ModelEvaluator::load(&options.baseline_dir, options.device)?;
-            let candidate = ModelEvaluator::load(&checkpoint.candidate_dir, options.device)?;
+            let baseline = ModelEvaluator::load(&options.baseline_dir, eval.device)?;
+            let candidate = ModelEvaluator::load(&checkpoint.candidate_dir, eval.device)?;
             println!(
                 "baseline={} candidate={} device={}",
                 options.baseline_dir.display(),
                 checkpoint.candidate_dir.display(),
-                options.device
+                eval.device
             );
             matches::run(
                 options,
@@ -117,15 +132,21 @@ fn run() -> Result<(), Box<dyn Error>> {
                 SearchAction::Fixed => Mode::Fixed,
                 SearchAction::Gauntlet { plan } => {
                     let options = eval.config.load(&repo_config_path("eval-model.toml"))?;
-                    return Gauntlet::search(&plan, settings)?.run(options, seed, settings, false);
+                    return Gauntlet::search(&plan, settings)?.run(
+                        options,
+                        seed,
+                        eval.device,
+                        settings,
+                        false,
+                    );
                 }
             };
             let (options, candidate) = search_options(&mut eval.config)?;
-            let model = ModelEvaluator::load(&options.baseline_dir, options.device)?;
+            let model = ModelEvaluator::load(&options.baseline_dir, eval.device)?;
             println!(
                 "shared checkpoint={} device={}",
                 options.baseline_dir.display(),
-                options.device
+                eval.device
             );
             matches::run(
                 options,
@@ -136,41 +157,51 @@ fn run() -> Result<(), Box<dyn Error>> {
                 [settings, candidate],
             )?;
         }
-        Command::SelfPlay(args) => {
-            let config: self_play::Config = args.load("config/datagen.toml")?;
-            let model = ModelEvaluator::load(&config.model, config.device)?;
-            for source in self_play::generate(&config, &model)? {
+        Command::SelfPlay { config, output } => {
+            let config: self_play::Config = config.load(&repo_config_path("datagen.toml"))?;
+            println!("Self-play seed {}", output.run.seed);
+            let model = ModelEvaluator::load(&config.model, output.run.device)?;
+            for source in self_play::generate(&config, &model, &output)? {
                 println!("{}", source.display());
             }
         }
         Command::Search {
+            device,
             model,
             visits,
             moves,
-        } => {
-            let mut game = Game::default();
-            for name in moves {
-                let mv = game
-                    .legal_moves()
-                    .into_iter()
-                    .find(|mv| mv.to_string() == name)
-                    .ok_or_else(|| format!("illegal move: {name}"))?;
-                if !game.play(mv) {
-                    return Err(format!("game already ended before {name}").into());
-                }
-            }
-            if let Some(outcome) = game.outcome() {
-                println!("{outcome:?}");
-                return Ok(());
-            }
-            let config = EngineConfig::from_repo_file("engine.toml")?;
-            let model = ModelEvaluator::load(&model, config.device)?;
-            let mut moves = model.search(&game, visits, &config.search)?;
-            moves.sort_by_key(|entry| std::cmp::Reverse(entry.visits));
-            for entry in moves {
-                println!("{} {}", entry.mv, entry.visits);
-            }
+        } => search(device, &model, visits, moves)?,
+    }
+    Ok(())
+}
+
+fn search(
+    device: chess_config::DeviceConfig,
+    model: &std::path::Path,
+    visits: NonZeroU32,
+    moves: Vec<String>,
+) -> Result<(), Box<dyn Error>> {
+    let mut game = Game::default();
+    for name in moves {
+        let mv = game
+            .legal_moves()
+            .into_iter()
+            .find(|mv| mv.to_string() == name)
+            .ok_or_else(|| format!("illegal move: {name}"))?;
+        if !game.play(mv) {
+            return Err(format!("game already ended before {name}").into());
         }
+    }
+    if let Some(outcome) = game.outcome() {
+        println!("{outcome:?}");
+        return Ok(());
+    }
+    let config = EngineConfig::from_repo_file("engine.toml")?;
+    let model = ModelEvaluator::load(model, device)?;
+    let mut moves = model.search(&game, visits, &config.search)?;
+    moves.sort_by_key(|entry| std::cmp::Reverse(entry.visits));
+    for entry in moves {
+        println!("{} {}", entry.mv, entry.visits);
     }
     Ok(())
 }
@@ -242,6 +273,8 @@ mod tests {
             "42",
             "gauntlet",
             "plan.toml",
+            "--device",
+            "cpu",
             "--matched-speed",
             "--set",
             "max_pairs=2",
@@ -255,6 +288,7 @@ mod tests {
             unreachable!()
         };
         assert_eq!(eval.seed, Some(42));
+        assert!(eval.device == chess_config::DeviceConfig::Cpu);
         assert!(matched_speed);
         assert_eq!(eval.config.set, ["max_pairs=2"]);
         assert!(Cli::try_parse_from(["ce5", "eval-search", "fixed", "--matched-speed"]).is_err());

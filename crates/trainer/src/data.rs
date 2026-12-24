@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::config::Config;
+use crate::config::TrainingConfig;
 pub use chess_data::Result;
 use chess_data::{discover_shards, read_shard};
 use rand::{SeedableRng, seq::SliceRandom};
@@ -29,7 +29,7 @@ pub struct Dataset {
     pub estimated_generation_seconds: f64,
 }
 
-pub fn load_sources(config: &Config) -> Result<Vec<Dataset>> {
+pub fn load_sources(config: &TrainingConfig, seed: u64) -> Result<Vec<Dataset>> {
     let sources = &config.sources;
     let shards = source_shards(sources.iter().map(|source| source.dataset.as_path()))?;
     sources
@@ -37,13 +37,23 @@ pub fn load_sources(config: &Config) -> Result<Vec<Dataset>> {
         .zip(shards)
         .enumerate()
         .map(|(index, (source, shards))| {
-            load(
+            let requested = source.num_positions.get();
+            let data = load(
                 &shards,
                 config,
-                source.num_positions.get(),
+                seed,
+                requested,
                 index + 1 == sources.len(),
             )
-            .map_err(|error| format!("dataset {}: {error}", source.dataset.display()).into())
+            .map_err(|error| format!("dataset {}: {error}", source.dataset.display()))?;
+            let available = data.train.len();
+            if available < requested {
+                return Err(format!(
+                    "dataset {}: requested {requested} training positions, only {available} available after holding out games",
+                    source.dataset.display()
+                ).into());
+            }
+            Ok(data)
         })
         .collect()
 }
@@ -67,13 +77,13 @@ fn source_shards<'a>(datasets: impl IntoIterator<Item = &'a Path>) -> Result<Vec
     Ok(sources)
 }
 
-fn load(
+pub(crate) fn load(
     shards: &[PathBuf],
-    config: &Config,
+    config: &TrainingConfig,
+    seed: u64,
     train_positions: usize,
     retain_holdout: bool,
 ) -> Result<Dataset> {
-    let seed = config.seed;
     let root_fraction = config.root_wdl_fraction as f32;
     let mut by_game = BTreeMap::<_, Vec<_>>::new();
     for shard in shards {
@@ -187,10 +197,10 @@ mod tests {
         let games = (0..10).map(|id| (id, positions.as_slice(), 0));
         chess_data::write_shard(dir.path(), 0, games, 1_000_000_000)?;
         let shards = discover_shards(dir.path())?;
-        let mut config = Config::from_repo_file("training.toml")?;
+        let mut config = crate::Recipe::from_repo_file("model.toml")?.training;
         config.reply_weight = 1.;
-        for (target, games) in [(1, 1), (4, 1), (5, 2), (100, 9)] {
-            let data = load(&shards, &config, target, true)?;
+        for (target, games) in [(1, 1), (4, 1), (5, 2), (36, 9)] {
+            let data = load(&shards, &config, 42, target, true)?;
             assert_eq!(data.test.len(), 4);
             assert_eq!(data.train_games, games);
             assert_eq!(data.train.len(), 4 * games);
@@ -200,6 +210,17 @@ mod tests {
                 3 * games
             );
         }
+        config.sources.truncate(1);
+        config.sources[0].dataset = dir.path().to_owned();
+        config.sources[0].num_positions = 37.try_into()?;
+        let error = load_sources(&config, 42)
+            .err()
+            .expect("insufficient training data");
+        assert!(
+            error
+                .to_string()
+                .contains("requested 37 training positions, only 36 available")
+        );
         Ok(())
     }
 
@@ -228,7 +249,7 @@ mod tests {
             (0..4).map(|id| (id, positions.as_slice(), 0)),
             42,
         )?;
-        let mut config = crate::config::Config::from_repo_file("training.toml")?;
+        let mut config = crate::Recipe::from_repo_file("model.toml")?.training;
         config.reply_weight = 0.;
         let outcome = [0., 1., 0.];
         let shards = discover_shards(dir.path())?;
@@ -239,7 +260,7 @@ mod tests {
             (1.0, [0.125, 0.5, 0.375]),
         ] {
             config.root_wdl_fraction = fraction;
-            let data = load(&shards, &config, 12, true)?;
+            let data = load(&shards, &config, 42, 12, true)?;
             assert_eq!(data.train.len(), 12);
             assert_eq!(data.test.len(), 4);
             assert!(data.test.iter().all(|row| row.value == target));

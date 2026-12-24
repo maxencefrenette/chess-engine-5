@@ -375,6 +375,7 @@ dependencies = [
  "candle-core",
  "chess-config-derive",
  "clap",
+ "rand 0.9.5",
  "serde",
  "toml",
 ]
@@ -860,6 +861,22 @@ name = "esaxx-rs"
 version = "0.1.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d817e038c30374a4bcb22f94d0a8a0e216958d4c3dcde369b1439fec4bdda6e6"
+
+[[package]]
+name = "experiment"
+version = "0.1.0"
+dependencies = [
+ "chess-config",
+ "chess-engine",
+ "chess-network",
+ "chess-trainer",
+ "chrono",
+ "clap",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+]
 
 [[package]]
 name = "fancy-regex"

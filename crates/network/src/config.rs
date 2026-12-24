@@ -2,25 +2,42 @@ use crate::{GateConfig, INPUTS, InputEncoding, value::ValueConfig};
 use candle_core::Result;
 
 #[chess_config::toml_config]
-#[derive(Clone, Copy, Debug, serde::Serialize)]
+#[derive(Clone, Copy, Debug, serde::Serialize, chess_config::Compare)]
+#[scope(model)]
 pub struct ModelConfig {
+    #[effects(nested)]
     pub encoding: InputEncoding,
-    pub inference_precision: InferencePrecision,
+    #[effects(training_speed, inference_speed)]
     pub width: usize,
+    #[effects(training_speed, inference_speed)]
     pub heads: usize,
+    #[effects(training_speed, inference_speed)]
     pub layers: usize,
+    #[effects(training_speed, inference_speed)]
     pub gate: GateConfig,
+    #[effects(training_speed, inference_speed)]
     pub ffn_width: usize,
+    #[effects(training_speed, inference_speed)]
     pub policy_width: usize,
+    #[effects(training_speed, inference_speed)]
     pub smolgen: SmolgenConfig,
+    #[effects(nested)]
     pub value: ValueConfig,
 }
 
-#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum InferencePrecision {
     F32,
     Bf16,
+}
+
+#[chess_config::toml_config]
+#[derive(Clone, Copy, Debug, serde::Serialize, chess_config::Compare)]
+#[scope(inference)]
+pub struct InferenceConfig {
+    #[effects(inference_speed)]
+    pub precision: InferencePrecision,
 }
 
 impl InferencePrecision {
@@ -32,7 +49,7 @@ impl InferencePrecision {
     }
 }
 
-#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SmolgenConfig {
     Enabled(SmolgenDimensions),
@@ -41,7 +58,7 @@ pub enum SmolgenConfig {
 }
 
 #[chess_config::toml_config]
-#[derive(Clone, Copy, Debug, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
 pub struct SmolgenDimensions {
     pub(crate) compression: usize,
     pub(crate) hidden: usize,

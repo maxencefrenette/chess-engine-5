@@ -21,15 +21,12 @@ use crate::{
 #[chess_config::toml_config]
 pub struct Config {
     pub model: PathBuf,
-    pub device: chess_config::DeviceConfig,
-    output_dir: PathBuf,
     sources: Vec<Source>,
     games_per_shard: NonZeroUsize,
     batch: NonZeroUsize,
     leaves_per_game: NonZeroUsize,
     search_threads: NonZeroUsize,
     search: SearchSettings,
-    seed: u64,
     #[range(min = 0.0)]
     temperature: f64,
     book: String,
@@ -146,7 +143,11 @@ impl ActiveGame {
 mod scheduler;
 use scheduler::play_games;
 
-pub fn generate(config: &Config, model: &ModelEvaluator) -> Result<Vec<PathBuf>> {
+pub fn generate(
+    config: &Config,
+    model: &ModelEvaluator,
+    output: &chess_config::OutputArgs,
+) -> Result<Vec<PathBuf>> {
     let total = config
         .sources
         .iter()
@@ -155,11 +156,11 @@ pub fn generate(config: &Config, model: &ModelEvaluator) -> Result<Vec<PathBuf>>
     if total == 0 {
         return Err("at least one datagen source is required".into());
     }
-    let starts = chess_opening_book::load(&config.book, total, config.seed)?
+    let starts = chess_opening_book::load(&config.book, total, output.run.seed)?
         .iter()
         .map(|fen| book_start(fen))
         .collect::<Result<Vec<_>>>()?;
-    let version = config.output_dir.join(format!("v{FORMAT_VERSION}"));
+    let version = output.output_dir.join(format!("v{FORMAT_VERSION}"));
     fs::create_dir_all(&version)?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     let run = version.join(format!("{now}-{}", std::process::id()));
@@ -178,7 +179,15 @@ pub fn generate(config: &Config, model: &ModelEvaluator) -> Result<Vec<PathBuf>>
             source.total_games,
             dir.display()
         );
-        generate_source(config, model, visits, first_game..end, &dir, &starts)?;
+        generate_source(
+            config,
+            model,
+            output.run,
+            visits,
+            first_game..end,
+            &dir,
+            &starts,
+        )?;
         directories.push(dir);
         first_game = end;
     }
@@ -188,6 +197,7 @@ pub fn generate(config: &Config, model: &ModelEvaluator) -> Result<Vec<PathBuf>>
 fn generate_source(
     config: &Config,
     model: &ModelEvaluator,
+    run: chess_config::RunArgs,
     visits: NonZeroU16,
     ids: Range<usize>,
     dir: &Path,
@@ -205,7 +215,7 @@ fn generate_source(
     for start in ids.clone().step_by(games_per_shard) {
         let end = start.saturating_add(games_per_shard).min(ids.end);
         let started = Instant::now();
-        let games = play_games(config, visits, start..end, starts, |batch| {
+        let games = play_games(config, run.seed, visits, start..end, starts, |batch| {
             evaluated_leaves += batch.len() as u64;
             model.evaluate(batch)
         })?;
@@ -239,7 +249,7 @@ fn generate_source(
         "format_version": FORMAT_VERSION,
         "generation_seconds": generation_seconds,
         "evaluated_leaves": evaluated_leaves,
-        "seed": config.seed,
+        "seed": run.seed,
         "first_game_id": ids.start,
         "engine_version": env!("CARGO_PKG_VERSION"),
         "engine_revision": env::var("CE5_ENGINE_REVISION").ok(),
@@ -254,7 +264,7 @@ fn generate_source(
         "visits_per_move": visits,
         "search": config.search,
         "checkpoint": config.model,
-        "device": config.device,
+        "device": run.device,
         "game_batch": config.batch.get(),
         "search_threads": config.search_threads.get(),
         "leaves_per_game": config.leaves_per_game.get(),
@@ -277,6 +287,7 @@ mod tests {
         let config = Config::from_repo_file("datagen.toml")?;
         let result = play_games(
             &config,
+            42,
             config.sources[0].visits_per_move,
             0..16,
             &vec![(Game::default(), 0); 16],
@@ -293,6 +304,7 @@ mod tests {
         let starts = vec![book_start("r3k2r/8/8/8/3pP3/8/8/R3K2R b KQkq e3 0 15")?; 3];
         let played = play_games(
             &config,
+            42,
             NonZeroU16::new(2).unwrap(),
             1..3,
             &starts,
@@ -323,7 +335,7 @@ mod tests {
         config.search_threads = NonZeroUsize::new(2).unwrap();
         let starts = vec![(Game::default(), 0); 12];
         config.batch = NonZeroUsize::new(3).unwrap();
-        let games = play_games(&config, visits, 5..12, &starts, |pending| {
+        let games = play_games(&config, 42, visits, 5..12, &starts, |pending| {
             assert!(pending.len() <= config.batch.get() * config.leaves_per_game.get());
             Ok(pending
                 .iter()

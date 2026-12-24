@@ -8,6 +8,7 @@ workspace = true
 
 [dependencies]
 clap.workspace = true
+rand = "0.9"
 candle-core.workspace = true
 chess-config-derive = { path = "../config-derive" }
 serde.workspace = true

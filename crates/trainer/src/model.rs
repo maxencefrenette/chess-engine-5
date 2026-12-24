@@ -4,7 +4,7 @@ use candle_core::{DType, Device, Tensor, Var};
 use candle_nn::{Linear, Module, VarBuilder, VarMap, ops::log_softmax};
 use chess_network::Net;
 
-use crate::{batch::Batch, config::Config, reply};
+use crate::{batch::Batch, config::TrainingConfig, reply};
 
 pub struct TrainingModel {
     net: Net,
@@ -21,10 +21,14 @@ pub struct Losses {
 }
 
 impl TrainingModel {
-    pub fn new(config: &Config, device: &Device) -> candle_core::Result<Self> {
-        let model = config.model;
+    pub fn new(
+        config: &TrainingConfig,
+        model: chess_network::ModelConfig,
+        seed: u64,
+        device: &Device,
+    ) -> candle_core::Result<Self> {
         if device.is_cuda() {
-            device.set_seed(config.seed)?;
+            device.set_seed(seed)?;
         }
         let parameters = VarMap::new();
         let net = Net::new(
@@ -72,7 +76,19 @@ impl TrainingModel {
             .collect()
     }
 
-    pub fn losses(&self, batch: &Batch, config: &Config) -> candle_core::Result<Losses> {
+    pub fn step(
+        &self,
+        batch: &Batch,
+        config: &TrainingConfig,
+        optimizer: &mut crate::packed_adamw::PackedAdamW,
+        lr: f64,
+    ) -> candle_core::Result<Losses> {
+        let losses = self.losses(batch, config)?;
+        optimizer.step(&losses.objective.backward()?, lr)?;
+        Ok(losses)
+    }
+
+    pub fn losses(&self, batch: &Batch, config: &TrainingConfig) -> candle_core::Result<Losses> {
         let (policy, wdl, encoded) = batch.inputs.logits_with_features(&self.net)?;
         let [policy, value] = playing_losses((policy, wdl), batch)?;
         let mut objective = (&policy + (&value * config.value_loss_weight)?)?;
@@ -170,7 +186,7 @@ mod tests {
 
     #[test]
     fn policy_loss_reaches_smolgen() -> Result<()> {
-        let mut config = Config::from_repo_file("training.toml")?;
+        let mut config = crate::Recipe::from_repo_file("model.toml")?;
         config.model.layers = 1;
         let device = &Device::Cpu;
         let params = VarMap::new();
@@ -197,7 +213,7 @@ mod tests {
 
     #[test]
     fn transformer_wdl_loss_reaches_the_shared_trunk() -> Result<()> {
-        let mut config = Config::from_repo_file("training.toml")?;
+        let mut config = crate::Recipe::from_repo_file("model.toml")?;
         config.model.layers = 1;
         let device = &Device::Cpu;
         let params = VarMap::new();

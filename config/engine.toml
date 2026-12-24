@@ -1,5 +1,3 @@
-device = "cuda"
-
 [search]
 root_move = { mode = "negamax", depth = 2, blend = 0.7, min_visit_fraction = 0.15, uncertainty = 1.0 }
 exploration = 1.0

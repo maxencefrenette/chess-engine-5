@@ -5,6 +5,12 @@ use serde::Deserialize;
 
 fn allowed(package: &str) -> &'static [&'static str] {
     match package {
+        "experiment" => &[
+            "chess-config",
+            "chess-engine",
+            "chess-trainer",
+            "chess-network",
+        ],
         "chess-config" => &["chess-config-derive"],
         "chess-charts" => &["chess-config"],
         "chess-data" => &["chess-encoding"],

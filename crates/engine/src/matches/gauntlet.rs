@@ -68,6 +68,7 @@ impl Gauntlet {
         self,
         mut options: Options,
         seed: u64,
+        device: chess_config::DeviceConfig,
         settings: SearchSettings,
         matched_speed: bool,
     ) -> Result<(), Box<dyn Error>> {
@@ -84,7 +85,7 @@ impl Gauntlet {
         }
         options.max_pairs = self.pairs.get();
         let openings = openings::load(&options, seed)?;
-        let baseline = ModelEvaluator::load(&options.baseline_dir, options.device)?;
+        let baseline = ModelEvaluator::load(&options.baseline_dir, device)?;
         println!("baseline={}", options.baseline_dir.display());
         let mut results = Vec::new();
         for (name, candidate) in self.candidates {
@@ -92,7 +93,7 @@ impl Gauntlet {
             let model;
             let (opponent, candidate_settings) = match candidate {
                 Candidate::Model(path) => {
-                    model = ModelEvaluator::load(&path, options.device)
+                    model = ModelEvaluator::load(&path, device)
                         .map_err(|error| format!("{name} ({}): {error}", path.display()))?;
                     (&model, settings)
                 }
