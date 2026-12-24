@@ -93,16 +93,11 @@ fn find(reports: &Path, name: &str) -> Result<PathBuf> {
         }
     }
     let folder = found.ok_or_else(|| format!("no experiment plan found for {name}"))?;
-    if folder.join("results.toml").try_exists()? {
-        return Err(format!("{} already has results", folder.display()).into());
-    }
     Ok(folder)
 }
 
-pub fn reserve_artifacts(folder: &Path) -> Result<PathBuf> {
-    let artifacts = Path::new(MODELS).join(folder.file_name().ok_or("missing experiment name")?);
-    fs::create_dir(&artifacts).map_err(|error| format!("{}: {error}", artifacts.display()))?;
-    Ok(artifacts)
+pub fn artifacts(folder: &Path) -> Result<PathBuf> {
+    Ok(Path::new(MODELS).join(folder.file_name().ok_or("missing experiment name")?))
 }
 
 #[cfg(test)]
@@ -122,11 +117,9 @@ mod tests {
         let id = "2026.12.24-11-wider-ffn";
         let report = reports.join(id);
         assert_eq!(plan, report.join("experiment.toml"));
-        let _: crate::Plan = toml::from_str(&fs::read_to_string(plan)?)?;
+        let _: crate::plan::Plan = toml::from_str(&fs::read_to_string(plan)?)?;
         assert!(!models.join(id).exists());
         assert_eq!(find(&reports, "Wider FFN")?, report);
-        fs::write(report.join("results.toml"), "")?;
-        assert!(find(&reports, &name).is_err());
         let next = allocate(&reports, &models, "2026.12.24", &name)?;
         assert!(find(&reports, &name).is_err());
         assert_eq!(

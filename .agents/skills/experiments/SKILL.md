@@ -3,150 +3,34 @@ name: experiments
 description: Plan, run, and interpret experiments on training data, model architecture, training recipes, model inference, and search in batched games.
 ---
 
-# Scope
+# Experiments
 
-This skill covers data generation and labeling, data selection and sampling, model architecture, training recipes, model inference, and search in batched games. All experiments should compare a candidate against the baseline with the goal of getting a measurable nElo gain.
+Run experiments sequentially. Finish each evaluation and promotion decision before starting the next experiment.
 
-## Multiple experiments
+Use `experiment` for individual promotion tests. Choose the kind before running.
 
-Run experiments sequentially. Finish each experiment’s evaluation and promotion decision before starting the next candidate in order to start from an updated baseline.
+* `improvement` is the default choice and requires a gainer.
+* `ablation` allows non-regression when removing significant complexity.
+* `data_refresh` regenerates self-play with the incumbent and keeps the recipe unchanged.
 
-## Training budget
-
-Match each run to 60 minutes (±5%) as reported by `mise run train`. The budget includes game generation, training target preparation, training, held-out evaluation and checkpoint saving. Exclude data loading and other setup.
-
-Reserve held-out games first. For each source, take whole training games in seeded random order until reaching `num_positions`, including the game that crosses the target. Charge every position in those games once, even if later filtered, subsampled or repeated. Held-out games and unused surplus games are free and must not supply training targets or influence training selection. By default, train on every acquired position.
-
-## Matched training seeds
-
-For recipe changes, choose the candidate first, then draw one fresh random training seed independent of screening. Train both recipes from scratch with that seed. Share the self-play pool unless the experiment changes the data.
-
-Use the freshly trained baseline as the control for the promotion SPRT, including ablations. Never retry a failed comparison with another seed. Data refreshes, successor checks, and changes that require no retraining keep their usual opponents.
+Freeze the candidate before drawing a fresh seed independent of screening. Resume interrupted runs. Never retry a failed comparison with another seed. Review `results.toml` before using `experiment promote`.
 
 ## Sweeps
 
-Treat a sweep as one experiment. Start all variants from the same baseline settings and select the most promising candidate for the promotion match.
+Treat a sweep as one experiment. Screen all variants from the same baseline and send one candidate to the runner for confirmation.
 
-Use a gauntlet to compare multiple candidates by their estimated nElo against a common baseline.
+* Keep each training run within 60 minutes ±5% as reported by the trainer. Charge whole games once, including positions later filtered out. Exclude held-out games and unused surplus from training and training sample selection.
+* Use held-out loss for screening only when evaluation data, targets and loss definitions are comparable. Use a gauntlet to compare candidates by nElo against a common baseline.
+* Supply match-only 95% bounds to nElo charts. Include training variance for one training run per candidate against a fixed checkpoint. Search comparisons use match uncertainty alone.
 
-For nElo charts, supply match-only 95% bounds. Include training variance when comparing one training run per candidate against a fixed checkpoint. Search comparisons use match uncertainty alone.
+## Outside the runner
 
-## Ablations
+* For behavior-preserving speedups, demonstrate correctness and benchmark the speedup.
+* For measurement changes, explain how they improve nElo gains per day, cite relevant evidence and establish a new baseline if needed.
+* Time management requires timed games.
 
-When an experiment removes significant complexity, its promotion match may use non-regression in place of gainer. Follow the experiment category’s usual procedure. Example ablations:
+## Reports
 
-* Removing smolgen
-* Switching from multiple visit counts to a single visit count in datagen
-* Removing the attack hints from the model inputs
+Write a short `experiments/YYYY.MM.DD-N-name/README.md` for every experiment, including failures. Give the goal in one sentence, summarize the result and state the decision. Embed any SVG charts.
 
-## Experiment Types
-
-Assign each experiment exactly one category based on its deliberate intervention. Speed and nElo changes are outcomes and do not determine the category. Supporting implementation work and budget reallocation follow the primary intervention.
-
-### Data refresh
-
-Generate fresh self-play with the current baseline and train its successor using the existing recipe. Compare the successor against the incumbent at matched speed using the data-refresh SPRT bounds of [−5, +10] nElo.
-
-### Data generation
-
-Changes the self-play recipe used for data generation, such as search depth, number of visits.
-
-Required evidence: A matched-speed gainer against the fresh control.
-
-### Data mix
-
-Changes which data sources contribute training examples or their relative proportions. This includes:
-
-* Training on EGTB data
-
-Required evidence: A matched-speed gainer against the fresh control.
-
-### Training data usage
-
-Changes which existing examples supervise each output, or when and how often they are presented. This includes position selection, epochs, curriculum order, and target masking.
-
-Required evidence: A matched-speed gainer against the fresh control.
-
-### Model architecture
-
-Changes the shape of the model and can affect training and inference speed.
-
-Examples:
-* Model dimension
-* Number of layers
-* FFN width
-* Changing the training and inference data type precision
-* Input and output representations
-* Smolgen
-
-Use `experiment` for the promotion test. Improvements require a gainer and ablations use non-regression.
-
-The runner benchmarks both arms. A speed change must exceed 2% and have a 95% time-ratio interval excluding 1. An undeclared change stops the experiment. Training speed changes scale position counts at fixed epochs. Inference speed changes scale visits and require a successor non-regression check after a pass.
-
-Write the report alongside the generated `results.toml`. Only promote after all required checks pass.
-
-### Learning rule
-
-Changes how predictions and targets produce parameter updates, including optimizers, learning-rate schedules, batch size, adding auxiliary heads. This includes:
-
-* Training at a lower precision data type without changing the inference precision
-
-Intermediate evidence: Held-out loss is a useful metric to determine if a candidate deserves a full SPRT test.
-Required evidence:
-* Train a budget-matched candidate, reinvesting any training time saved.
-* Pass a matched-speed gainer against the fresh control.
-
-### Training objective
-
-Changes what the deployed policy or value head is trained to predict, or how training weights errors on those outputs. Examples include sharpening visit targets and changing the relative weights of policy and value loss.
-
-Required evidence: A matched-speed gainer against the fresh control.
-
-### Inference approximation
-
-Changes how a trained model's predictions are approximated during play, including inference precision and approximate operators. The goal is that the extra positions evaluated benefit more that the loss of accuracy incured.
-
-Examples:
-* Using an inference kernel that slightly changes numerical outputs
-
-Use `experiment` with the same checks as model architecture. Reuse the incumbent weights for both arms.
-
-### Search
-
-Changes how search turns predictions into moves during a match, including the PUCT exploration constant and subtree reuse. Changes made only to produce training games belong to Data generation. Time management requires timed games and is outside the scope of `eval-search`.
-
-Use `eval-search` for a gainer with the configured baseline checkpoint and equal total root visits for both players. The baseline always plays with the settings in `config/engine.toml`. Vary only the search settings under study.
-
-### Behavior-preserving speedup
-
-Changes how the same computation is executed while preserving its intended results. This includes optimizations to training, inference, data generation, and match execution. A batching change belongs here only if it preserves each game's search behavior.
-
-Required evidence:
-* A benchmark showing a speedup
-* A correctness comparison
-
-### Experimental measurement
-
-Changes how systems are measured or compared, including statistical tests, benchmarking, time matching, and budget definitions. These changes only require a theoretical justification as to why they're good for pursuing the goal of maximizing nElo gains per day. Add a new baseline if needed. Mention any relevant data that led to this decision.
-
-### Combined intervention
-
-Deliberately combines two or more independent changes from Data generation through Search. Use this category only when the changes are separate experimental choices. Supporting code changes and adjustments needed to match the budget do not make an experiment combined. Use your judgement to determine what evidence is required for a candidate to replace the baseline.
-
-## Updates
-
-When promoting a checkpoint, set `baseline_dir` in `config/eval-model.toml` to the candidate checkpoint directory. Carry forward winning settings in `config/model.toml` and `config/datagen.toml` where applicable. After a successful search-only match, promote the winning engine settings in `config/engine.toml`.
-
-## Report
-
-After finishing an experiment, regardless of if it's successful or not, write an experiment report in the experiments folder. Each experiment report is a folder of the form `experiments/{date}-{n}-{experiment-name}` where date is the date in `YYYY.MM.DD` format, n is the number of the experiment within a day and experiment-name is the name of the experiment. The folder should contain a README.md of the main experiment report.
-
-An experiment report must include the following:
-* The 1-sentence goal of the experiment
-* [optional] svg charts, embedded in the README.md
-
-If a baseline match was run, include:
-* The shared training seed for recipe comparisons
-* The candidate's wins, draws, and losses (W/D/L)
-* Observed nElo with its 95% confidence interval from the final match summary. When a gainer passes early, use its fixed-sample estimate over all pairs at the configured floor.
-* The SPRT verdict (passed, failed, or inconclusive)
+For each match, report candidate W/D/L, final nElo with its 95% CI and the SPRT verdict when applicable. Include the shared training seed for recipe comparisons. For early gainer passes, use the final fixed-sample estimate after reaching the pair floor.

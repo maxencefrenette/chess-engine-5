@@ -13,3 +13,4 @@ candle-core.workspace = true
 chess-config-derive = { path = "../config-derive" }
 serde.workspace = true
 toml.workspace = true
+indexmap = { version = "2", features = ["serde"] }

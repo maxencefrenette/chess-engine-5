@@ -161,7 +161,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             let config: self_play::Config = config.load(&repo_config_path("datagen.toml"))?;
             println!("Self-play seed {}", output.run.seed);
             let model = ModelEvaluator::load(&config.model, output.run.device)?;
-            for source in self_play::generate(&config, &model, &output)? {
+            for (_, source) in self_play::generate(&config, &model, &output)? {
                 println!("{}", source.display());
             }
         }

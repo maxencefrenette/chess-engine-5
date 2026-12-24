@@ -82,7 +82,7 @@ fn config_field<'a>(config: &'a mut Value, key: &str) -> Option<&'a mut Value> {
     })
 }
 
-#[derive(clap::Args, Clone, Copy, serde::Serialize)]
+#[derive(clap::Args, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct RunArgs {
     #[arg(long, default_value = "cuda")]
     pub device: DeviceConfig,
@@ -134,7 +134,7 @@ impl std::fmt::Display for DeviceConfig {
 pub use chess_config_derive::Compare;
 
 /// A behavior flag describes which computation consumes the changed setting.
-#[derive(Default, Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Effects {
     pub training: bool,
     pub inference: bool,
@@ -157,16 +157,21 @@ pub trait Compare {
     fn effects(&self, other: &Self) -> Effects;
 }
 
-impl<T: Compare> Compare for Vec<T> {
+/// Preserve the configured game and training stream order across TOML round trips.
+pub type Sources<T> = indexmap::IndexMap<String, T>;
+
+impl<T: Compare> Compare for Sources<T> {
     const TRAINING: bool = T::TRAINING;
     const INFERENCE: bool = T::INFERENCE;
 
     fn effects(&self, other: &Self) -> Effects {
         let mut effects = Effects::default();
-        for (left, right) in self.iter().zip(other) {
-            effects.include(left.effects(right));
+        for (name, left) in self {
+            if let Some(right) = other.get(name) {
+                effects.include(left.effects(right));
+            }
         }
-        if self.len() != other.len() {
+        if self.keys().ne(other.keys()) {
             effects.training |= T::TRAINING;
             effects.training_speed |= T::TRAINING;
             effects.inference |= T::INFERENCE;

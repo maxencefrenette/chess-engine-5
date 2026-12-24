@@ -17,11 +17,11 @@ pub struct TrainingPlan<'a> {
 impl<'a> TrainingPlan<'a> {
     pub fn new(config: &TrainingConfig, datasets: &'a [Dataset]) -> Result<Self> {
         let held_out = datasets
-            .last()
-            .ok_or("at least one training source is required")?;
+            .get(config.evaluation_index()?)
+            .ok_or("missing evaluation dataset")?;
         let mut sources = Vec::with_capacity(datasets.len());
         let mut steps = 0usize;
-        for (source, data) in config.sources.iter().zip(datasets) {
+        for (source, data) in config.sources.values().zip(datasets) {
             let plan = Source::new(&data.train, source.epochs, config.batch_size.get())
                 .map_err(|error| format!("dataset {}: {error}", source.dataset.display()))?;
             steps = steps

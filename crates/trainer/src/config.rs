@@ -35,18 +35,23 @@ pub struct TrainingConfig {
     #[range(min_exclusive = 0.0)]
     #[effects(none)]
     pub(crate) value_loss_weight: f64,
+    #[effects(none)]
+    pub num_positions: NonZeroUsize,
+    #[effects(evaluation_only)]
+    pub evaluation_source: String,
     #[effects(nested)]
-    pub sources: Vec<TrainingSource>,
+    pub sources: chess_config::Sources<TrainingSource>,
 }
 
 #[chess_config::toml_config]
-#[derive(serde::Serialize, PartialEq, chess_config::Compare)]
+#[derive(serde::Serialize, PartialEq, Clone, chess_config::Compare)]
 #[scope(training)]
 pub struct TrainingSource {
     #[effects(training_speed)]
     pub dataset: PathBuf,
     #[effects(none)]
-    pub num_positions: NonZeroUsize,
+    #[range(min_exclusive = 0.0, max = 1.0)]
+    pub proportion: f64,
     #[range(min_exclusive = 0.0)]
     #[effects(none)]
     pub epochs: f64,
@@ -73,6 +78,33 @@ pub(crate) struct AdamWConfig {
     pub(crate) weight_decay: f64,
     #[effects(none)]
     pub(crate) schedule: Schedule,
+}
+
+impl TrainingConfig {
+    pub(crate) fn evaluation_index(&self) -> crate::data::Result<usize> {
+        self.sources
+            .get_index_of(&self.evaluation_source)
+            .ok_or_else(|| format!("unknown evaluation_source '{}'", self.evaluation_source).into())
+    }
+
+    pub fn validate_sources(&self) -> crate::data::Result<()> {
+        self.evaluation_index()?;
+        let mut total = 0.;
+        for source in self.sources.values() {
+            if self.positions(source) == 0 {
+                return Err("each source needs at least one training position".into());
+            }
+            total += source.proportion;
+        }
+        if (total - 1.).abs() > 1e-9 {
+            return Err("source proportions must sum to one".into());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn positions(&self, source: &TrainingSource) -> usize {
+        (self.num_positions.get() as f64 * source.proportion).round() as usize
+    }
 }
 
 impl From<&AdamWConfig> for candle_nn::ParamsAdamW {

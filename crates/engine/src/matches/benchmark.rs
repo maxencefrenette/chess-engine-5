@@ -44,7 +44,7 @@ pub(super) fn visit_ratio(
     }
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Timing {
     pub control_seconds: f64,
     pub treatment_seconds: f64,

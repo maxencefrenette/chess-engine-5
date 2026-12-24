@@ -1,4 +1,5 @@
 #[chess_config::toml_config]
+#[derive(serde::Serialize)]
 pub struct EngineConfig {
     pub search: SearchSettings,
 }

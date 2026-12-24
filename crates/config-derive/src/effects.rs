@@ -38,6 +38,9 @@ pub fn expand(item: &DeriveInput) -> Result<TokenStream> {
             .ok_or_else(|| Error::new_spanned(field, "expected named field"))?;
         let attr = required(&field.attrs, "effects", key)?;
         let flags = attr.parse_args_with(Punctuated::<Ident, Token![,]>::parse_terminated)?;
+        if training && !inference && flags.len() == 1 && flags[0] == "evaluation_only" {
+            continue;
+        }
         if flags.len() == 1 && flags[0] == "nested" {
             let ty = &field.ty;
             checks.push(quote! {

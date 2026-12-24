@@ -15,6 +15,8 @@ hidden = 64
 head_width = 8
 
 [training]
+evaluation_source = "deep"
+num_positions = 908000
 batch_size = 128
 square_policy_weight = 0.08
 reply_hidden = 128
@@ -23,16 +25,16 @@ afterstate_weight = 0.35
 root_wdl_fraction = 0.5
 value_loss_weight = 0.6
 
-# Sources are interleaved during training. The last supplies the held-out games.
-# Select whole games until num_positions is reached, including the final game.
-[[training.sources]]
+# Sources are interleaved during training. Only evaluation_source supplies held-out loss.
+# Select whole games until each proportion of num_positions is reached, including the final game.
+[training.sources.shallow]
 dataset = "/data/chess/chess-engine-5/models/day-2026.12.10.uS8jHV/refresh/data/v4/1796918865468687224-2959155/source-0-400-visits"
-num_positions = 454000
+proportion = 0.5
 epochs = 20.0
 
-[[training.sources]]
+[training.sources.deep]
 dataset = "/data/chess/chess-engine-5/models/day-2026.12.10.uS8jHV/refresh/data/v4/1796918865468687224-2959155/source-1-800-visits"
-num_positions = 454000
+proportion = 0.5
 epochs = 20.0
 
 [training.optimizer]

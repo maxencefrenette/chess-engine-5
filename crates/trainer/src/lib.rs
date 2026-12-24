@@ -10,6 +10,6 @@ mod plan;
 mod reply;
 mod train;
 
-pub use config::{Recipe, TrainingConfig};
+pub use config::{Recipe, TrainingConfig, TrainingSource};
 pub use metrics::TrainingResult;
 pub use train::run;

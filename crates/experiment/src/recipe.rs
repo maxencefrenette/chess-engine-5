@@ -13,16 +13,11 @@ use crate::Result;
 pub enum ExperimentKind {
     Improvement,
     Ablation,
-}
-
-#[chess_config::toml_config]
-pub struct Plan {
-    pub kind: ExperimentKind,
-    pub treatment: Table,
+    DataRefresh,
 }
 
 // Merge partial tables, replacing a tagged enum when the variant changes.
-fn merge(base: &mut Table, patch: Table) -> Result<()> {
+pub fn merge(base: &mut Table, patch: Table) -> Result<()> {
     for (key, value) in patch {
         let dst = base
             .get_mut(&key)
@@ -40,57 +35,33 @@ fn merge(base: &mut Table, patch: Table) -> Result<()> {
 }
 
 pub fn apply(base: &Recipe, patch: Table) -> Result<(Recipe, Effects)> {
-    if patch
-        .get("training")
-        .and_then(|v| v.get("sources"))
-        .is_some()
+    if let Some(training) = patch.get("training")
+        && (training.get("num_positions").is_some()
+            || training
+                .get("sources")
+                .and_then(Value::as_table)
+                .is_some_and(|s| s.values().any(|v| v.get("dataset").is_some())))
     {
-        return Err("cannot override training.sources in an architecture experiment".into());
+        return Err("the runner chooses datasets and num_positions".into());
     }
+    let empty = patch.is_empty();
     let mut recipe = Table::try_from(base)?;
     merge(&mut recipe, patch)?;
+    if let Some(sources) = recipe["training"]
+        .get_mut("sources")
+        .and_then(Value::as_table_mut)
+    {
+        sources.retain(|_, s| s.get("proportion").and_then(Value::as_float) != Some(0.));
+    }
     let treatment: Recipe = recipe.try_into()?;
+    treatment.training.validate_sources()?;
     let mut effects = base.model.effects(&treatment.model);
     effects.include(base.training.effects(&treatment.training));
     effects.include(base.inference.effects(&treatment.inference));
-    if effects == Effects::default() {
+    if effects == Effects::default() && !empty {
         return Err("treatment is identical to the baseline".into());
     }
     Ok((treatment, effects))
-}
-
-pub fn scale(recipe: &mut Recipe, factor: f64) -> Result<()> {
-    for source in &mut recipe.training.sources {
-        source.num_positions =
-            ((source.num_positions.get() as f64 * factor).round() as usize).try_into()?;
-    }
-    Ok(())
-}
-
-pub fn use_generated_data(
-    recipe: &mut Recipe,
-    datasets: Vec<std::path::PathBuf>,
-    seconds_per_example: f64,
-) -> Result<()> {
-    if recipe.training.sources.len() != datasets.len() {
-        return Err("datagen and training source counts differ".into());
-    }
-    let mut seconds = 0.;
-    for (source, dataset) in recipe.training.sources.iter_mut().zip(datasets) {
-        let manifest: Manifest =
-            serde_json::from_str(&fs::read_to_string(dataset.join("manifest.json"))?)?;
-        let generation = manifest.generation_seconds / manifest.positions as f64;
-        seconds +=
-            source.num_positions.get() as f64 * (generation + seconds_per_example * source.epochs);
-        source.dataset = dataset;
-    }
-    scale(recipe, 3600. / seconds)
-}
-
-#[derive(Deserialize)]
-struct Manifest {
-    generation_seconds: f64,
-    positions: usize,
 }
 
 /// Inference-only treatments share the incumbent's exact weights.
@@ -157,7 +128,6 @@ mod tests {
             "training.optimizer.typo=1",
             "training.seed=9",
             "training.device='cpu'",
-            "",
         ] {
             assert!(effects(invalid).is_err(), "{invalid}");
         }

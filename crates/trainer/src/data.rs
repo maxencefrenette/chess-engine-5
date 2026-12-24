@@ -30,20 +30,20 @@ pub struct Dataset {
 }
 
 pub fn load_sources(config: &TrainingConfig, seed: u64) -> Result<Vec<Dataset>> {
+    config.validate_sources()?;
     let sources = &config.sources;
-    let shards = source_shards(sources.iter().map(|source| source.dataset.as_path()))?;
+    let shards = source_shards(sources.values().map(|source| source.dataset.as_path()))?;
     sources
         .iter()
         .zip(shards)
-        .enumerate()
-        .map(|(index, (source, shards))| {
-            let requested = source.num_positions.get();
+        .map(|((name, source), shards)| {
+            let requested = config.positions(source);
             let data = load(
                 &shards,
                 config,
                 seed,
                 requested,
-                index + 1 == sources.len(),
+                name == &config.evaluation_source,
             )
             .map_err(|error| format!("dataset {}: {error}", source.dataset.display()))?;
             let available = data.train.len();
@@ -190,6 +190,38 @@ mod tests {
     }
 
     #[test]
+    fn evaluation_source_only_selects_the_holdout() -> Result<()> {
+        use chess_config::TomlConfig;
+        let mut config = crate::Recipe::from_repo_file("model.toml")?.training;
+        let dir = tempfile::tempdir()?;
+        config.num_positions = 8.try_into()?;
+        for (i, (name, source)) in config.sources.iter_mut().enumerate() {
+            source.dataset = dir.path().join(name);
+            fs::create_dir(&source.dataset)?;
+            let rows: Vec<_> = (0..(4 + i as u16))
+                .map(|ply| position(ply, 0., 1.))
+                .collect();
+            let games = (0..10).map(|id| (id + 100 * i as u64, rows.as_slice(), 0));
+            chess_data::write_shard(&source.dataset, 0, games, 1)?;
+        }
+        let load = |config: &TrainingConfig| -> Result<_> {
+            let data = load_sources(config, 42)?;
+            let plan = crate::plan::TrainingPlan::new(config, &data)?;
+            let train = data
+                .iter()
+                .map(|d| (d.train.len(), d.test_ids.clone()))
+                .collect::<Vec<_>>();
+            Ok((train, plan.held_out.test.len()))
+        };
+        let (train, deep) = load(&config)?;
+        config.evaluation_source = "shallow".into();
+        let (again, shallow) = load(&config)?;
+        assert_eq!(train, again);
+        assert_eq!((deep, shallow), (5, 4));
+        Ok(())
+    }
+
+    #[test]
     fn whole_games_are_selected_and_charged_once() -> Result<()> {
         use chess_config::TomlConfig;
         let dir = tempfile::tempdir()?;
@@ -211,8 +243,10 @@ mod tests {
             );
         }
         config.sources.truncate(1);
+        config.evaluation_source = config.sources.keys().next().unwrap().clone();
         config.sources[0].dataset = dir.path().to_owned();
-        config.sources[0].num_positions = 37.try_into()?;
+        config.sources[0].proportion = 1.;
+        config.num_positions = 37.try_into()?;
         let error = load_sources(&config, 42)
             .err()
             .expect("insufficient training data");

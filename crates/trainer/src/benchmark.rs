@@ -19,7 +19,7 @@ use crate::{
 fn sample(config: &TrainingConfig, seed: u64) -> Result<Vec<Dataset>> {
     config
         .sources
-        .iter()
+        .values()
         .map(|source| {
             let shards = discover_shards(&source.dataset)?;
             let shard = shards.first().ok_or("no training shards")?;
@@ -27,7 +27,7 @@ fn sample(config: &TrainingConfig, seed: u64) -> Result<Vec<Dataset>> {
                 std::slice::from_ref(shard),
                 config,
                 seed,
-                source.num_positions.get().min(16384),
+                config.positions(source).min(16384),
                 false,
             )
         })

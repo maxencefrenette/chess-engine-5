@@ -6,11 +6,11 @@ search_threads = 2
 temperature = 0.5
 book = "UHO_Lichess_4560_v1.epd"
 
-[[sources]]
+[sources.shallow]
 visits_per_move = 400
 total_games = 11100
 
-[[sources]]
+[sources.deep]
 visits_per_move = 800
 total_games = 9500
 

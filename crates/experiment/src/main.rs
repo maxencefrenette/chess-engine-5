@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use chess_config::{Effects, OutputArgs, RunArgs, TomlConfig};
+use chess_config::{Effects, OutputArgs, RunArgs};
 use chess_engine::{
     matches::{
         self, MatchResult, Mode, Options, Verdict,
@@ -12,21 +12,31 @@ use chess_engine::{
     },
     model_evaluator::ModelEvaluator,
     self_play,
-    settings::{EngineConfig, SearchSettings},
+    settings::SearchSettings,
 };
 use chess_trainer::{Recipe, TrainingResult};
 use clap::Parser;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
+mod allocation;
 mod folders;
+mod plan;
+mod promote;
 mod recipe;
-use recipe::{ExperimentKind, Plan};
+use plan::{Experiment, Snapshot};
+use recipe::ExperimentKind;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 #[derive(Parser)]
 enum Cli {
     /// Create a dated experiment folder with an editable experiment.toml.
+    ///
+    /// Set kind to "improvement" or "ablation". Override fields under treatment.model,
+    /// treatment.training, treatment.inference, treatment.search or treatment.datagen.
+    /// Change visits under treatment.datagen.sources.NAME and epochs or proportions
+    /// under treatment.training.sources.NAME. A zero proportion drops that source.
+    /// For a refresh use only kind = "data_refresh".
     New {
         #[arg(value_parser = folders::slug)]
         name: String,
@@ -37,25 +47,13 @@ enum Cli {
         #[command(flatten)]
         run: RunArgs,
     },
+    /// Continue an interrupted experiment with its original settings and seed.
+    Resume { name: String },
+    /// Adopt a passing treatment if the baseline is still current.
+    Promote { name: String },
 }
 
-struct Settings {
-    eval: Options,
-    search: SearchSettings,
-    datagen: self_play::Config,
-}
-
-impl Settings {
-    fn load() -> Result<Self> {
-        Ok(Self {
-            eval: Options::from_repo_file("eval-model.toml")?,
-            search: EngineConfig::from_repo_file("engine.toml")?.search,
-            datagen: self_play::Config::from_repo_file("datagen.toml")?,
-        })
-    }
-}
-
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 struct Benchmarks {
     training: Timing,
     inference: Timing,
@@ -67,13 +65,13 @@ fn changed(timing: &Timing) -> bool {
 }
 
 impl Benchmarks {
-    fn measure(arms: [&Recipe; 2], settings: &Settings, run: RunArgs) -> Result<Self> {
+    fn measure(arms: [&Recipe; 2], settings: &Experiment, run: RunArgs) -> Result<Self> {
         let tmp = tempfile::tempdir()?;
         let paths = ["control", "treatment"].map(|name| tmp.path().join(name));
         let times = chess_trainer::benchmark::measure(arms, run, [&paths[0], &paths[1]])?;
         let training = benchmark::summarize(times)?;
         let [a, b] = paths.map(|p| ModelEvaluator::load(&p, run.device));
-        let inference = benchmark::inference(&settings.eval, &settings.search, [&a?, &b?])?;
+        let inference = benchmark::inference(&settings.eval, &settings.search[0], [&a?, &b?])?;
         Ok(Self {
             training,
             inference,
@@ -100,7 +98,7 @@ impl Benchmarks {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 struct Results {
     #[serde(flatten)]
     runtime: RunArgs,
@@ -116,105 +114,218 @@ struct Results {
 }
 
 impl Results {
+    fn new(run: RunArgs, artifacts: PathBuf, plan: &Experiment) -> Self {
+        Self {
+            runtime: run,
+            kind: plan.kind,
+            artifacts,
+            effects: plan.effects,
+            benchmark: None,
+            control: None,
+            treatment: None,
+            comparison: None,
+            successor: None,
+            successor_check: None,
+        }
+    }
+
     fn save(&self, folder: &Path) -> Result<()> {
-        let temp = folder.join("results.tmp");
-        fs::write(&temp, toml::to_string_pretty(self)?)?;
-        fs::rename(temp, folder.join("results.toml"))?;
-        Ok(())
+        atomic(&folder.join("results.toml"), toml::to_string_pretty(self)?)
+    }
+
+    fn passed(&self) -> bool {
+        self.comparison
+            .as_ref()
+            .is_some_and(|m| m.verdict == Verdict::Passed)
+            && (!self.scaled()
+                || self
+                    .successor_check
+                    .as_ref()
+                    .is_some_and(|m| m.verdict == Verdict::Passed))
+    }
+
+    fn scaled(&self) -> bool {
+        self.benchmark
+            .as_ref()
+            .is_some_and(|t| changed(&t.inference))
+    }
+
+    fn completed(&self) -> bool {
+        self.comparison.as_ref().is_some_and(|m| {
+            m.verdict != Verdict::Passed || !self.scaled() || self.successor_check.is_some()
+        })
     }
 
     fn train(&mut self, folder: &Path, arm: &str, recipe: &Recipe) -> Result<f64> {
-        println!("Training {arm}");
-        let output = OutputArgs {
-            run: self.runtime,
-            output_dir: self.artifacts.join(arm),
-        };
-        let metrics = chess_trainer::run(recipe, &output)?;
-        let spent = metrics.budget_seconds;
-        let per_example = metrics.training_seconds / metrics.positions_seen as f64;
-        match arm {
-            "control" => self.control = Some(metrics),
-            "treatment" => self.treatment = Some(metrics),
-            "successor" => self.successor = Some(metrics),
+        let slot = match arm {
+            "control" => &mut self.control,
+            "treatment" => &mut self.treatment,
+            "successor" => &mut self.successor,
             _ => unreachable!(),
+        };
+        let dir = self.artifacts.join(arm);
+        let new = slot.is_none();
+        if new {
+            println!("Training {arm}");
+            // Publish the summary with the checkpoint so a crash before save() is recoverable.
+            let summary = "training-result.toml";
+            *slot = Some(if dir.try_exists()? {
+                toml::from_str(&fs::read_to_string(dir.join(summary))?)?
+            } else {
+                checkpoint(&dir, |output_dir| {
+                    let output = OutputArgs {
+                        run: self.runtime,
+                        output_dir,
+                    };
+                    let trained = chess_trainer::run(recipe, &output)?;
+                    fs::write(output.output_dir.join(summary), toml::to_string(&trained)?)?;
+                    Ok(trained)
+                })?
+            });
         }
-        self.save(folder)?;
+        let metrics = slot.as_ref().unwrap();
+        let spent = metrics.budget_seconds;
+        let seconds = metrics.training_seconds / metrics.positions_seen as f64;
+        if new {
+            self.save(folder)?;
+        }
         if !(3420.0..=3780.0).contains(&spent) {
             return Err(
                 format!("{arm} spent {spent:.1}s, outside the 60 minute budget ±5%").into(),
             );
         }
-        Ok(per_example)
+        Ok(seconds)
     }
 
-    fn run(
-        &mut self,
-        folder: &Path,
-        control: Recipe,
-        mut treatment: Recipe,
-        mut settings: Settings,
+    fn generate(
+        &self,
+        arm: &str,
+        config: &mut self_play::Config,
+        teacher: &Path,
+        recipe: &mut Recipe,
     ) -> Result<()> {
-        let timing = Benchmarks::measure([&control, &treatment], &settings, self.runtime)?;
-        let scaled = changed(&timing.inference);
-        let visit_ratio = if scaled {
-            timing.inference.ratio.recip()
+        let dir = self.artifacts.join(format!("{arm}-data"));
+        let index = dir.join("datasets.json");
+        let paths: chess_config::Sources<PathBuf> = if index.try_exists()? {
+            serde_json::from_slice(&fs::read(index)?)?
         } else {
-            1.
+            config.model = teacher.to_owned();
+            let model = ModelEvaluator::load(teacher, self.runtime.device)?;
+            let paths = self_play::generate(
+                config,
+                &model,
+                &OutputArgs {
+                    run: self.runtime,
+                    output_dir: dir,
+                },
+            )?;
+            atomic(&index, serde_json::to_vec(&paths)?)?;
+            paths
         };
+        allocation::attach(recipe, paths)
+    }
+
+    fn prepare(&mut self, folder: &Path, plan: &mut Experiment) -> Result<(PathBuf, PathBuf, f64)> {
+        let incumbent = &plan.eval.baseline_dir;
+        if plan.search_only() {
+            return Ok((incumbent.clone(), incumbent.clone(), 0.));
+        }
+        let candidate = self.artifacts.join("treatment");
+        if self.benchmark.is_none() {
+            // Isolate speed effects on identical inputs before generating new pools.
+            let sources = std::mem::replace(
+                &mut plan.candidate.training.sources,
+                plan.control.training.sources.clone(),
+            );
+            self.benchmark = Some(Benchmarks::measure(
+                [&plan.control, &plan.candidate],
+                plan,
+                self.runtime,
+            )?);
+            plan.candidate.training.sources = sources;
+            self.save(folder)?;
+        }
+        let timing = self.benchmark.as_ref().unwrap();
+        timing.validate(self.effects)?;
+        let mut seconds = timing.training.control_seconds;
         let train_ratio = if changed(&timing.training) {
             timing.training.ratio
         } else {
             1.
         };
-        let mut seconds_per_example = timing.training.control_seconds;
-        let validation = timing.validate(self.effects);
-        self.benchmark = Some(timing);
-        self.save(folder)?;
-        validation?;
-        let candidate = self.artifacts.join("treatment");
-        let baseline = if self.effects.training {
-            self.train(folder, "control", &control)?;
-            if train_ratio != 1. {
-                let metrics = self.control.as_ref().unwrap();
-                recipe::scale(
-                    &mut treatment,
-                    3600.
-                        / (metrics.budget_seconds + metrics.training_seconds * (train_ratio - 1.)),
-                )?;
+        if !self.effects.training {
+            if !candidate.try_exists()? {
+                checkpoint(&candidate, |dir| {
+                    recipe::copy_with_inference(incumbent, &dir, plan.candidate.inference)
+                })?;
             }
-            seconds_per_example = self.train(folder, "treatment", &treatment)?;
-            self.artifacts.join("control")
-        } else {
-            recipe::copy_with_inference(
-                &settings.eval.baseline_dir,
-                &candidate,
-                treatment.inference,
+            return Ok((incumbent.clone(), candidate, seconds));
+        }
+        let mut baseline = incumbent.clone();
+        if self.kind != ExperimentKind::DataRefresh {
+            if plan.fresh {
+                self.generate(
+                    "control",
+                    &mut plan.datagen[0],
+                    incumbent,
+                    &mut plan.control,
+                )?;
+                allocation::fit(&mut plan.control, seconds)?;
+            }
+            seconds = self.train(folder, "control", &plan.control)?;
+            baseline = self.artifacts.join("control");
+        }
+        if plan.fresh {
+            self.generate(
+                "treatment",
+                &mut plan.datagen[1],
+                incumbent,
+                &mut plan.candidate,
             )?;
-            settings.eval.baseline_dir.clone()
-        };
-        let mode = match self.kind {
-            ExperimentKind::Improvement => Mode::Gainer,
-            ExperimentKind::Ablation => Mode::NonRegression,
-        };
-        let result = compare(
-            &settings,
-            &baseline,
-            &candidate,
-            mode,
-            visit_ratio,
-            self.runtime,
-        )?;
-        let successor = scaled && result.verdict == Verdict::Passed;
-        self.comparison = Some(result);
-        self.save(folder)?;
-        if successor {
-            let datasets = generate(&mut settings.datagen, &candidate, self.runtime)?;
-            recipe::use_generated_data(&mut treatment, datasets, seconds_per_example)?;
-            self.train(folder, "successor", &treatment)?;
-            self.successor_check = Some(compare(
-                &settings,
+        }
+        if plan.fresh || plan.mix_changed || train_ratio != 1. {
+            allocation::fit(&mut plan.candidate, seconds * train_ratio)?;
+        }
+        seconds = self.train(folder, "treatment", &plan.candidate)?;
+        Ok((baseline, candidate, seconds))
+    }
+
+    fn run(&mut self, folder: &Path, mut plan: Experiment) -> Result<()> {
+        let (baseline, candidate, seconds) = self.prepare(folder, &mut plan)?;
+        if self.comparison.is_none() {
+            let mode = match self.kind {
+                ExperimentKind::Improvement => Mode::Gainer,
+                ExperimentKind::Ablation => Mode::NonRegression,
+                ExperimentKind::DataRefresh => Mode::DataRefresh,
+            };
+            let ratio = if self.scaled() {
+                self.benchmark.as_ref().unwrap().inference.ratio.recip()
+            } else {
+                1.
+            };
+            self.comparison = Some(compare(
+                &plan.eval,
+                [&baseline, &candidate],
+                plan.search,
+                mode,
+                ratio,
+                self.runtime,
+            )?);
+            self.save(folder)?;
+        }
+        if !self.completed() {
+            self.generate(
+                "successor",
+                &mut plan.datagen[1],
                 &candidate,
-                &self.artifacts.join("successor"),
+                &mut plan.candidate,
+            )?;
+            allocation::fit(&mut plan.candidate, seconds)?;
+            self.train(folder, "successor", &plan.candidate)?;
+            self.successor_check = Some(compare(
+                &plan.eval,
+                [&candidate, &self.artifacts.join("successor")],
+                [plan.search[1]; 2],
                 Mode::NonRegression,
                 1.,
                 RunArgs {
@@ -228,76 +339,152 @@ impl Results {
     }
 }
 
+fn checkpoint<T>(dir: &Path, write: impl FnOnce(PathBuf) -> Result<T>) -> Result<T> {
+    let tmp = tempfile::tempdir_in(dir.parent().ok_or("missing checkpoint parent")?)?;
+    let staging = tmp.path().join("checkpoint");
+    let value = write(staging.clone())?;
+    fs::rename(staging, dir)?;
+    Ok(value)
+}
+
 fn compare(
-    settings: &Settings,
-    control: &Path,
-    candidate: &Path,
+    options: &Options,
+    paths: [&Path; 2],
+    search: [SearchSettings; 2],
     mode: Mode,
     ratio: f64,
     run: RunArgs,
 ) -> Result<MatchResult> {
-    let baseline = ModelEvaluator::load(control, run.device)?;
-    let treatment = ModelEvaluator::load(candidate, run.device)?;
+    let baseline = ModelEvaluator::load(paths[0], run.device)?;
+    let other = if paths[0] != paths[1] {
+        Some(ModelEvaluator::load(paths[1], run.device)?)
+    } else {
+        None
+    };
     Ok(matches::run_at_ratio(
-        &settings.eval,
+        options,
         run.seed,
         mode,
         ratio,
-        [&baseline, &treatment],
-        settings.search,
+        [&baseline, other.as_ref().unwrap_or(&baseline)],
+        search,
     )?)
 }
 
-fn generate(
-    config: &mut self_play::Config,
-    candidate: &Path,
-    run: RunArgs,
-) -> Result<Vec<PathBuf>> {
-    config.model = candidate.to_owned();
-    let model = ModelEvaluator::load(candidate, run.device)?;
-    let output = OutputArgs {
-        run,
-        output_dir: candidate.join("self-play"),
-    };
-    self_play::generate(config, &model, &output)
+fn atomic(path: &Path, contents: impl AsRef<[u8]>) -> Result<()> {
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, contents)?;
+    fs::rename(tmp, path)?;
+    Ok(())
+}
+
+fn config_root() -> PathBuf {
+    PathBuf::from(chess_config::repo_config_path(""))
+}
+
+#[derive(Serialize, Deserialize)]
+struct Frozen {
+    runtime: RunArgs,
+    snapshot: Snapshot,
+}
+
+fn start(folder: &Path, artifacts: PathBuf, root: &Path, run: RunArgs) -> Result<()> {
+    if folder.join("results.toml").try_exists()? {
+        return Err("experiment already has results, use resume for interrupted runs".into());
+    }
+    let snapshot = Snapshot::read(root, folder)?;
+    let plan = Experiment::resolve(&snapshot)?;
+    fs::create_dir(&artifacts)?;
+    let _lock = lock(&artifacts)?;
+    atomic(
+        &artifacts.join("snapshot.toml"),
+        toml::to_string(&Frozen {
+            runtime: run,
+            snapshot,
+        })?,
+    )?;
+    let mut results = Results::new(run, artifacts, &plan);
+    results.save(folder)?;
+    execute(folder, &mut results, plan)
+}
+
+fn execute(folder: &Path, results: &mut Results, plan: Experiment) -> Result<()> {
+    println!(
+        "Experiment {}, seed {}, artifacts {}",
+        folder.display(),
+        results.runtime.seed,
+        results.artifacts.display()
+    );
+    results.run(folder, plan)
+}
+
+fn lock(artifacts: &Path) -> Result<fs::File> {
+    let file = fs::File::open(artifacts)?;
+    file.try_lock()
+        .map_err(|e| format!("cannot lock {}: {e}", artifacts.display()))?;
+    Ok(file)
+}
+
+fn existing(folder: &Path, artifacts: &Path, promote: bool) -> Result<()> {
+    let _lock = lock(artifacts)?;
+    let mut results: Results = toml::from_str(&fs::read_to_string(folder.join("results.toml"))?)?;
+    if results.artifacts != artifacts {
+        return Err("artifact directory does not match experiment".into());
+    }
+    if results.completed() && !promote {
+        return Err("experiment already completed".into());
+    }
+    if promote && !results.passed() {
+        return Err("all required matches must pass before promotion".into());
+    }
+    let Frozen { runtime, snapshot } = toml::from_str(&fs::read_to_string(
+        results.artifacts.join("snapshot.toml"),
+    )?)?;
+    if fs::read_to_string(folder.join("experiment.toml"))? != snapshot.plan {
+        return Err("experiment plan changed since startup".into());
+    }
+    let plan = Experiment::resolve(&snapshot)?;
+    if runtime.seed != results.runtime.seed
+        || runtime.device != results.runtime.device
+        || plan.kind != results.kind
+        || plan.effects != results.effects
+    {
+        return Err("experiment metadata changed since startup".into());
+    }
+    if promote {
+        promote::apply(&config_root(), folder, &snapshot, &results, plan)
+    } else {
+        execute(folder, &mut results, plan)
+    }
 }
 
 fn main() -> Result<()> {
-    let (folder, run) = match Cli::parse() {
+    let command = Cli::parse();
+    match &command {
         Cli::New { name } => {
-            let plan = folders::create(&name)?;
-            println!("{}", plan.display());
-            return Ok(());
+            println!("{}", folders::create(name)?.display());
+            Ok(())
         }
-        Cli::Run { name, run } => (folders::resolve(&name)?, run),
-    };
-    let config = folder.join("experiment.toml");
-    let source = fs::read_to_string(&config).map_err(|e| format!("{}: {e}", config.display()))?;
-    let plan: Plan = toml::from_str(&source)?;
-    let seed = run.seed;
-    let control = Recipe::from_repo_file("model.toml")?;
-    let (treatment, effects) = recipe::apply(&control, plan.treatment)?;
-    let settings = Settings::load()?;
-    let artifacts = folders::reserve_artifacts(&folder)?;
-    println!(
-        "Experiment {}, seed {seed}, artifacts {}",
-        folder.display(),
-        artifacts.display()
-    );
-    let mut results = Results {
-        runtime: run,
-        kind: plan.kind,
-        artifacts,
-        effects,
-        benchmark: None,
-        control: None,
-        treatment: None,
-        comparison: None,
-        successor: None,
-        successor_check: None,
-    };
-    results.save(&folder)?;
-    results.run(&folder, control, treatment, settings)
+        Cli::Run { name, run } => {
+            let folder = folders::resolve(name)?;
+            start(&folder, folders::artifacts(&folder)?, &config_root(), *run)
+        }
+        Cli::Resume { name } | Cli::Promote { name } => {
+            let folder = folders::resolve(name)?;
+            existing(
+                &folder,
+                &folders::artifacts(&folder)?,
+                matches!(command, Cli::Promote { .. }),
+            )
+        }
+    }
+}
+
+#[cfg(test)]
+fn test_snapshot(plan: &str) -> Result<Snapshot> {
+    let tmp = tempfile::tempdir()?;
+    fs::write(tmp.path().join("experiment.toml"), plan)?;
+    Snapshot::read(&config_root(), tmp.path())
 }
 
 #[cfg(test)]
@@ -346,19 +533,111 @@ mod tests {
     #[test]
     #[ignore = "requires the self-play pool and a CUDA device"]
     fn paired_benchmarks() -> Result<()> {
-        let control = Recipe::from_repo_file("model.toml")?;
         let patch =
             std::env::var("BENCH_TREATMENT").unwrap_or_else(|_| "model.ffn_width=256".into());
-        let (treatment, effects) = recipe::apply(&control, toml::from_str(&patch)?)?;
+        let experiment = Experiment::resolve(&test_snapshot(&format!(
+            "kind='improvement'\n[treatment]\n{patch}"
+        ))?)?;
         let timing = Benchmarks::measure(
-            [&control, &treatment],
-            &Settings::load()?,
+            [&experiment.control, &experiment.candidate],
+            &experiment,
             RunArgs {
                 seed: 42,
                 device: chess_config::DeviceConfig::Cuda,
             },
         )?;
         println!("{}", toml::to_string_pretty(&timing)?);
-        timing.validate(effects)
+        timing.validate(experiment.effects)
+    }
+    #[test]
+    #[ignore = "requires the baseline checkpoint, opening book and CUDA device"]
+    fn resume_search_from_frozen_settings() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let folder = tmp.path();
+        let artifacts = folder.join("models");
+        let snapshot = test_snapshot("kind='improvement'\ntreatment.search.exploration=1.91")?;
+        let mut eval: toml::Table = toml::from_str(&snapshot.eval)?;
+        eval.insert("max_pairs".into(), 1.into());
+        eval.insert(
+            "baseline_visits_per_move".into(),
+            toml::Value::try_from([4, 4])?,
+        );
+        for (name, text) in [
+            ("experiment", snapshot.plan),
+            ("eval-model", toml::to_string(&eval)?),
+            ("engine", snapshot.engine),
+            ("model", snapshot.model),
+            ("datagen", snapshot.datagen),
+        ] {
+            fs::write(folder.join(format!("{name}.toml")), text)?;
+        }
+        let run = RunArgs {
+            seed: 12345,
+            device: chess_config::DeviceConfig::Cuda,
+        };
+        start(folder, artifacts.clone(), folder, run)?;
+        let path = folder.join("results.toml");
+        let mut results: Results = toml::from_str(&fs::read_to_string(&path)?)?;
+        assert!(results.completed() && !results.passed() && results.benchmark.is_none());
+        assert!(existing(folder, &artifacts, false).is_err());
+        assert!(existing(folder, &artifacts, true).is_err());
+        results.comparison = None;
+        results.runtime.seed += 1;
+        results.save(folder)?;
+        assert!(existing(folder, &artifacts, false).is_err());
+        results.runtime.seed = run.seed;
+        results.save(folder)?;
+        fs::remove_file(folder.join("engine.toml"))?;
+        existing(folder, &artifacts, false)?;
+        let results: Results = toml::from_str(&fs::read_to_string(&path)?)?;
+        assert!(results.completed());
+        assert_eq!(results.runtime.seed, 12345);
+        Ok(())
+    }
+    #[test]
+    #[ignore = "requires the baseline checkpoint, opening book and CUDA device"]
+    fn fresh_pools_and_cached_stages() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut plan = Experiment::resolve(&test_snapshot(
+            "kind='improvement'\ntreatment.datagen.temperature=0.71",
+        )?)?;
+        let run = RunArgs {
+            seed: 12345,
+            device: chess_config::DeviceConfig::Cuda,
+        };
+        let mut results = Results::new(run, tmp.path().to_owned(), &plan);
+        for (i, recipe) in [&mut plan.control, &mut plan.candidate]
+            .into_iter()
+            .enumerate()
+        {
+            let name = ["control", "treatment"][i];
+            let config = &mut plan.datagen[i];
+            for (j, (key, source)) in recipe.training.sources.iter_mut().enumerate() {
+                let pool = &mut config.sources[key];
+                pool.visits_per_move = (4 + j as u16).try_into()?;
+                pool.total_games = 6.try_into()?;
+                source.epochs = 1.;
+            }
+            results.generate(name, config, &plan.eval.baseline_dir, recipe)?;
+            let paths = recipe.training.sources.clone();
+            results.generate(name, config, Path::new("should-not-reload"), recipe)?;
+            assert_eq!(paths[0].dataset, recipe.training.sources[0].dataset);
+            recipe.training.num_positions = 100.try_into()?;
+            // A tiny run should finish training but fail the promotion budget gate.
+            for _ in 0..2 {
+                let err = results.train(tmp.path(), name, recipe).unwrap_err();
+                assert!(
+                    err.to_string().contains("outside the 60 minute budget"),
+                    "{err}"
+                );
+                results = toml::from_str(&fs::read_to_string(tmp.path().join("results.toml"))?)?;
+            }
+            ModelEvaluator::load(&tmp.path().join(name), chess_config::DeviceConfig::Cpu)?;
+        }
+        assert_ne!(
+            plan.candidate.training.sources[0].dataset,
+            plan.control.training.sources[0].dataset
+        );
+        Ok(())
     }
 }

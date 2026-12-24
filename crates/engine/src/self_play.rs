@@ -19,9 +19,10 @@ use crate::{
 };
 
 #[chess_config::toml_config]
+#[derive(serde::Serialize, Clone)]
 pub struct Config {
     pub model: PathBuf,
-    sources: Vec<Source>,
+    pub sources: chess_config::Sources<Source>,
     games_per_shard: NonZeroUsize,
     batch: NonZeroUsize,
     leaves_per_game: NonZeroUsize,
@@ -33,9 +34,10 @@ pub struct Config {
 }
 
 #[chess_config::toml_config]
-struct Source {
-    visits_per_move: NonZeroU16,
-    total_games: NonZeroUsize,
+#[derive(serde::Serialize, Clone, Copy)]
+pub struct Source {
+    pub visits_per_move: NonZeroU16,
+    pub total_games: NonZeroUsize,
 }
 
 fn book_start(fen: &str) -> Result<(Game, u16)> {
@@ -147,10 +149,10 @@ pub fn generate(
     config: &Config,
     model: &ModelEvaluator,
     output: &chess_config::OutputArgs,
-) -> Result<Vec<PathBuf>> {
+) -> Result<chess_config::Sources<PathBuf>> {
     let total = config
         .sources
-        .iter()
+        .values()
         .try_fold(0usize, |n, source| n.checked_add(source.total_games.get()))
         .ok_or("total game count overflow")?;
     if total == 0 {
@@ -168,8 +170,8 @@ pub fn generate(
     eprintln!("Generating {total} games in {}", run.display());
 
     let mut first_game = 0;
-    let mut directories = Vec::new();
-    for (index, source) in config.sources.iter().enumerate() {
+    let mut directories = chess_config::Sources::new();
+    for (index, (name, source)) in config.sources.iter().enumerate() {
         let visits = source.visits_per_move;
         let dir = run.join(format!("source-{index}-{visits}-visits"));
         fs::create_dir(&dir)?;
@@ -188,7 +190,7 @@ pub fn generate(
             &dir,
             &starts,
         )?;
-        directories.push(dir);
+        directories.insert(name.clone(), dir);
         first_game = end;
     }
     Ok(directories)

@@ -42,6 +42,7 @@ pub struct Evaluation {
 
 #[derive(Serialize)]
 struct SourceMetrics<'a> {
+    name: &'a str,
     dataset: &'a Path,
     positions: usize,
     positions_seen: usize,
@@ -76,7 +77,7 @@ struct Summary<'a> {
     layer_norm_backward: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, serde::Deserialize)]
 pub struct TrainingResult {
     pub train_positions: usize,
     pub positions_seen: usize,
@@ -126,7 +127,8 @@ impl<'a> Metrics<'a> {
             .sources
             .iter()
             .zip(&plan.sources)
-            .map(|(source, plan)| SourceMetrics {
+            .map(|((name, source), plan)| SourceMetrics {
+                name,
                 dataset: &source.dataset,
                 positions: plan.rows.len(),
                 positions_seen: plan.positions_seen,

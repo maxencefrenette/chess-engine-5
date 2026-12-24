@@ -62,7 +62,7 @@ pub fn run(
     play(&options, &openings, mode, matched_speed, players, settings)
 }
 
-#[derive(serde::Serialize, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Verdict {
     Passed,
@@ -71,7 +71,7 @@ pub enum Verdict {
     Fixed,
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct MatchResult {
     pub verdict: Verdict,
     pairs: u64,
@@ -104,10 +104,10 @@ pub fn run_at_ratio(
     mode: Mode,
     ratio: f64,
     players: [&ModelEvaluator; 2],
-    settings: SearchSettings,
+    settings: [SearchSettings; 2],
 ) -> io::Result<MatchResult> {
     let openings = openings::load(options, seed)?;
-    play_at_ratio(options, &openings, mode, ratio, players, [settings; 2])
+    play_at_ratio(options, &openings, mode, ratio, players, settings)
 }
 
 fn play_at_ratio(
