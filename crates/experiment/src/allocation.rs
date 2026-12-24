@@ -1,7 +1,8 @@
 use crate::Result;
 use chess_config::Sources;
+use chess_config::{OutputArgs, RunArgs};
 use chess_engine::self_play;
-use chess_trainer::Recipe;
+use chess_trainer::{Recipe, TrainingResult};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -66,6 +67,59 @@ pub fn attach(recipe: &mut Recipe, mut datasets: Sources<PathBuf>) -> Result<()>
     Ok(())
 }
 
+const BUDGET: f64 = 3600.;
+
+pub fn in_budget(seconds: f64) -> bool {
+    (seconds - BUDGET).abs() <= BUDGET * 0.05
+}
+
+/// The archived first attempt is also the retry marker across resumes and shared controls.
+pub fn train(
+    dir: &Path,
+    recipe: &mut Recipe,
+    run: RunArgs,
+    mut train: impl FnMut(&Recipe, &OutputArgs) -> Result<TrainingResult>,
+) -> Result<TrainingResult> {
+    const SUMMARY: &str = "training-result.toml";
+    let missed = dir.with_extension("budget-miss");
+    let read = |path: &Path| -> Result<TrainingResult> {
+        Ok(toml::from_str(&fs::read_to_string(path.join(SUMMARY))?)?)
+    };
+    loop {
+        let retry = missed.try_exists()?;
+        if retry {
+            let first = read(&missed)?;
+            // Preserve epochs and source proportions. Include generation and timed overhead.
+            let positions = first.train_positions as f64 * BUDGET / first.budget_seconds;
+            recipe.training.num_positions = (positions.round() as usize).try_into()?;
+            recipe.training.validate_sources()?;
+        }
+        let result = if dir.try_exists()? {
+            read(dir)?
+        } else {
+            println!(
+                "Training {} on {} positions",
+                dir.display(),
+                recipe.training.num_positions
+            );
+            crate::checkpoint(dir, |output_dir| {
+                let output = OutputArgs { run, output_dir };
+                let result = train(recipe, &output)?;
+                fs::write(output.output_dir.join(SUMMARY), toml::to_string(&result)?)?;
+                Ok(result)
+            })?
+        };
+        if retry || in_budget(result.budget_seconds) {
+            return Ok(result);
+        }
+        eprintln!(
+            "Budget miss ({:.1}s). Refitting once with seed {}.",
+            result.budget_seconds, run.seed
+        );
+        fs::rename(dir, &missed)?;
+    }
+}
+
 pub fn fit(recipe: &mut Recipe, seconds_per_example: f64) -> Result<()> {
     let mut cost = 0.;
     for source in recipe.training.sources.values() {
@@ -81,13 +135,48 @@ pub fn fit(recipe: &mut Recipe, seconds_per_example: f64) -> Result<()> {
             * (data.generation_seconds / data.positions as f64
                 + seconds_per_example * source.epochs);
     }
-    recipe.training.num_positions = ((3600. / cost).round() as usize).try_into()?;
+    recipe.training.num_positions = ((BUDGET / cost).round() as usize).try_into()?;
     recipe.training.validate_sources()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn budget_retry_keeps_seed_and_is_cached_even_if_it_misses_again() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let run = RunArgs {
+            seed: 7,
+            device: chess_config::DeviceConfig::Cpu,
+        };
+        for (spent, requested, second) in [(4000., 900, 3600.), (3000., 1200, 3900.)] {
+            let mut recipe: Recipe = toml::from_str(&crate::test_snapshot("")?.model)?;
+            let dir = tmp.path().join(requested.to_string());
+            let mut calls = vec![];
+            for _ in 0..2 {
+                recipe.training.num_positions = 990.try_into()?;
+                let result = train(&dir, &mut recipe, run, |recipe, output| {
+                    calls.push((output.run.seed, recipe.training.num_positions.get()));
+                    fs::create_dir(&output.output_dir)?;
+                    Ok(TrainingResult {
+                        train_positions: 1000,
+                        positions_seen: 20000,
+                        optimizer_steps: 100,
+                        generation_seconds: 1000.,
+                        training_seconds: 2000.,
+                        budget_seconds: if calls.len() == 1 { spent } else { second },
+                        test_policy_loss: 2.,
+                        test_wdl_loss: 1.,
+                        test_loss: 3.,
+                    })
+                })?;
+                assert_eq!(result.budget_seconds, second);
+                assert_eq!(calls, [(7, 990), (7, requested)]);
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn fit_accounts_for_generation_once_and_training_each_epoch() -> Result<()> {
         let base: Recipe = toml::from_str(&crate::test_snapshot("")?.model)?;

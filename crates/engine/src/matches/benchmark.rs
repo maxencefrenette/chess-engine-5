@@ -103,15 +103,10 @@ pub fn inference(
     options: &Options,
     settings: &SearchSettings,
     players: [&ModelEvaluator; 2],
+    sample_duration: Duration,
 ) -> io::Result<Timing> {
     let slots = u64::from(options.batch).min(options.max_pairs.saturating_mul(2)) as usize;
-    summarize(measure(
-        options,
-        settings,
-        players,
-        slots,
-        Duration::from_millis(40),
-    )?)
+    summarize(measure(options, settings, players, slots, sample_duration)?)
 }
 
 fn measure(

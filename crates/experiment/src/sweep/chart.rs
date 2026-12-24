@@ -54,6 +54,18 @@ pub(super) fn render(
     plan: &Experiment,
 ) -> Result<()> {
     let (label, values) = axis(spec);
+    let values: Vec<_> = values
+        .into_iter()
+        .zip(summary.variants.values())
+        .filter_map(|(v, arm)| arm.failure.is_none().then_some(v))
+        .collect();
+    let path = folder.join("sweep.svg");
+    if values.is_empty() {
+        if path.try_exists()? {
+            fs::remove_file(path)?;
+        }
+        return Ok(());
+    }
     let numeric = values
         .iter()
         .map(|v| v.as_float().or_else(|| v.as_integer().map(|x| x as f64)))
@@ -67,9 +79,11 @@ pub(super) fn render(
         loss_stddev: plan.eval.loss_stddev,
         training_nelo_stddev: plan.eval.training_nelo_stddev,
     };
-    let path = folder.join("sweep.svg");
     let tmp = folder.join("sweep.tmp");
-    let arms = summary.variants.values();
+    let arms = summary
+        .variants
+        .values()
+        .filter(|arm| arm.failure.is_none());
     match spec.screening {
         Screening::Loss { .. } => {
             let losses = arms.map(|arm| arm.treatment.as_ref().unwrap().test_loss);

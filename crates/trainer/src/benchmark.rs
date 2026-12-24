@@ -40,6 +40,7 @@ pub fn measure(
     recipes: [&crate::Recipe; 2],
     run: chess_config::RunArgs,
     checkpoints: [&Path; 2],
+    sample_duration: Duration,
 ) -> Result<[[f64; 2]; 31]> {
     let configs = recipes.map(|r| &r.training);
     let device: Device = run.device.try_into()?;
@@ -96,7 +97,7 @@ pub fn measure(
     let mut samples = [[0.; 2]; 31];
     for (i, pair) in samples.iter_mut().enumerate() {
         for side in [i % 2, 1 - i % 2] {
-            pair[side] = arms[side](Duration::from_millis(350), false)?;
+            pair[side] = arms[side](sample_duration, false)?;
         }
     }
     Ok(samples)

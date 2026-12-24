@@ -147,6 +147,7 @@ impl Spec {
 
 #[derive(Serialize)]
 struct Summary {
+    git_revision: String,
     screening_seed: u64,
     kind: ExperimentKind,
     screening: Screening,
@@ -161,8 +162,58 @@ impl Summary {
         atomic(&folder.join("results.toml"), toml::to_string_pretty(self)?)
     }
 
+    fn leaderboard(&self, loss_stddev: f64) -> String {
+        use std::fmt::Write;
+        let mut rows: Vec<_> = self.variants.iter().collect();
+        let score = |arm: &Results| {
+            let value = match self.screening {
+                Screening::Loss { .. } => arm.treatment.as_ref().map(|t| -t.test_loss),
+                Screening::Gauntlet { .. } => arm.comparison.as_ref().and_then(|m| m.nelo),
+            };
+            value
+                .filter(|_| arm.failure.is_none())
+                .unwrap_or(f64::NEG_INFINITY)
+        };
+        rows.sort_by(|a, b| score(b.1).total_cmp(&score(a.1)));
+        let mut out =
+            String::from("Variant | Loss (95% margin) | nElo (95% match CI) | Budget | Eligible\n");
+        for (name, arm) in rows {
+            if let Some(reason) = &arm.failure {
+                writeln!(out, "{name} | Failed: {reason}").unwrap();
+                continue;
+            }
+            let (loss, budget) = arm
+                .treatment
+                .as_ref()
+                .map_or(("-".into(), "-".into()), |t| {
+                    (
+                        format!("{:.6} ± {:.6}", t.test_loss, 1.96 * loss_stddev),
+                        format!("{:.1}s", t.budget_seconds),
+                    )
+                });
+            let nelo = match &arm.comparison {
+                None => "-".to_owned(),
+                Some(m) => match (m.nelo, m.ci95) {
+                    (Some(n), Some([lo, hi])) => format!("{n:+.1} ({lo:+.1}, {hi:+.1})"),
+                    (Some(n), None) => format!("{n:+.1} (CI unavailable)"),
+                    _ => "unavailable".to_owned(),
+                },
+            };
+            let eligible = if self.eligible(name).is_ok() {
+                "yes"
+            } else {
+                "no"
+            };
+            writeln!(out, "{name} | {loss} | {nelo} | {budget} | {eligible}").unwrap();
+        }
+        out
+    }
+
     fn eligible(&self, name: &str) -> Result<()> {
         let arm = self.variants.get(name).ok_or("unknown variant")?;
+        if arm.failure.is_some() {
+            return Err(format!("{name} failed screening, use resume to retry").into());
+        }
         let pass = match self.screening {
             Screening::Loss { require_gain: true } => {
                 arm.treatment
@@ -243,6 +294,7 @@ fn screen(
     run: bool,
 ) -> Result<Summary> {
     let mut summary = Summary {
+        git_revision: frozen.git_revision.clone(),
         screening_seed: frozen.runtime.seed,
         kind: spec.kind,
         screening: spec.screening,
@@ -258,19 +310,27 @@ fn screen(
         let pool = pools
             .entry(toml::to_string(&plan.datagen[1])?)
             .or_insert_with(|| dir.join("treatment-data"));
-        let done = match spec.screening {
-            Screening::Loss { .. } => results
-                .treatment
-                .as_ref()
-                .is_some_and(|m| (3420.0..=3780.0).contains(&m.budget_seconds)),
-            Screening::Gauntlet { .. } => results.comparison.is_some(),
-        };
-        if !done {
+        let done = results.failure.is_none()
+            && match spec.screening {
+                Screening::Loss { .. } => results
+                    .treatment
+                    .as_ref()
+                    .is_some_and(|m| crate::allocation::in_budget(m.budget_seconds)),
+                Screening::Gauntlet { .. } => results.comparison.is_some(),
+            };
+        if !done && (run || results.failure.is_none()) {
             if !run {
                 return Err(format!("{name} has not finished screening, run resume first").into());
             }
             println!("Screening {name}");
-            screen_arm(&dir, root, pool.clone(), spec.screening, &mut results, plan)?;
+            results.failure = None;
+            if let Err(error) =
+                screen_arm(&dir, root, pool.clone(), spec.screening, &mut results, plan)
+            {
+                eprintln!("Screening failed for {name}: {error}");
+                results.failure = Some(error.to_string());
+                results.save(&dir)?;
+            }
         }
         if let Some(control) = results.control.take() {
             summary.control = Some(control)
@@ -282,7 +342,16 @@ fn screen(
     }
     if run {
         summary.save(folder)?;
+        print!("{}", summary.leaderboard(plans[0].eval.loss_stddev));
         chart::render(folder, spec, &summary, &plans[0])?;
+        let failures = summary
+            .variants
+            .values()
+            .filter(|r| r.failure.is_some())
+            .count();
+        if failures > 0 {
+            return Err(format!("{failures} variant(s) failed. Resume to retry them or confirm a successful variant.").into());
+        }
         println!("Screening complete. Append variants and resume, or confirm one variant.");
     }
     Ok(summary)
@@ -386,7 +455,15 @@ mod tests {
             device: chess_config::DeviceConfig::Cuda,
             seed: 54321,
         };
-        start(dir, &root, Frozen { runtime, snapshot })?;
+        start(
+            dir,
+            &root,
+            Frozen {
+                git_revision: crate::git_revision(),
+                runtime,
+                snapshot,
+            },
+        )?;
         let summary = || -> Result<Table> {
             Ok(toml::from_str(&fs::read_to_string(
                 dir.join("results.toml"),
@@ -491,11 +568,69 @@ mod tests {
     }
 
     #[test]
+    fn failed_arm_does_not_block_the_next_arm_and_can_resume() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let folder = tmp.path();
+        let root = folder.join("models");
+        let frozen = Frozen {
+            git_revision: crate::git_revision(),
+            runtime: RunArgs {
+                seed: 84,
+                device: chess_config::DeviceConfig::Cpu,
+            },
+            snapshot: test_snapshot(LOSS)?,
+        };
+        let spec: Spec = toml::from_str(LOSS)?;
+        let mut plans = spec.resolve(&frozen.snapshot)?;
+        let variant = |name: &str| root.join("variants").join(name);
+        for (name, plan) in &plans {
+            let dir = variant(name);
+            fs::create_dir_all(dir.join("treatment"))?;
+            let mut results = Results::new(frozen.runtime, dir.clone(), plan);
+            results.control = Some(metrics(3.));
+            results.benchmark = Some(crate::Benchmarks {
+                inference: crate::benchmark::summarize([[1., 1.]; 31])?,
+                training: crate::benchmark::summarize([[1., 1.]; 31])?,
+            });
+            results.save(&dir)?;
+        }
+        let complete = |name: &str, loss| {
+            fs::write(
+                variant(name).join("treatment/training-result.toml"),
+                toml::to_string(&metrics(loss)).unwrap(),
+            )
+        };
+        complete("b", 2.9)?;
+        assert!(screen(folder, &root, &frozen, &spec, &mut plans, true).is_err());
+        let partial = screen(folder, &root, &frozen, &spec, &mut plans, false)?;
+        assert!(partial.variants["a"].failure.is_some());
+        assert!(partial.eligible("a").is_err());
+        partial.eligible("b")?;
+        assert!(folder.join("sweep.svg").is_file());
+        let cached = variant("b").join("results.toml");
+        let timestamp = fs::metadata(&cached)?.modified()?;
+        complete("a", 2.95)?;
+        let summary = screen(folder, &root, &frozen, &spec, &mut plans, true)?;
+        summary.eligible("a")?;
+        assert_eq!(timestamp, fs::metadata(cached)?.modified()?);
+        let board = summary.leaderboard(0.01);
+        assert!(board.lines().nth(1).unwrap().starts_with("b | 2.900000"));
+        assert!(board.contains("3600.0s"));
+        let saved: Table = toml::from_str(&fs::read_to_string(folder.join("results.toml"))?)?;
+        assert_eq!(
+            saved["git_revision"].as_str(),
+            Some(frozen.git_revision.as_str())
+        );
+        Ok(())
+    }
+
+    #[test]
     fn loss_chart_and_manual_gate_use_the_cached_control() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let folder = tmp.path();
         let root = folder.join("models");
         let frozen = Frozen {
+            git_revision: crate::git_revision(),
             runtime: RunArgs {
                 seed: 84,
                 device: chess_config::DeviceConfig::Cpu,

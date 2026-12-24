@@ -2,6 +2,7 @@ use std::{
     error::Error,
     fs,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 use chess_config::{Effects, OutputArgs, RunArgs};
@@ -76,17 +77,41 @@ fn changed(timing: &Timing) -> bool {
 }
 
 impl Benchmarks {
-    fn measure(arms: [&Recipe; 2], settings: &Experiment, run: RunArgs) -> Result<Self> {
+    fn measure(
+        arms: [&Recipe; 2],
+        settings: &Experiment,
+        run: RunArgs,
+        multiplier: u64,
+    ) -> Result<Self> {
         let tmp = tempfile::tempdir()?;
         let paths = ["control", "treatment"].map(|name| tmp.path().join(name));
-        let times = chess_trainer::benchmark::measure(arms, run, [&paths[0], &paths[1]])?;
+        let times = chess_trainer::benchmark::measure(
+            arms,
+            run,
+            [&paths[0], &paths[1]],
+            Duration::from_millis(350 * multiplier),
+        )?;
         let training = benchmark::summarize(times)?;
         let [a, b] = paths.map(|p| ModelEvaluator::load(&p, run.device));
-        let inference = benchmark::inference(&settings.eval, &settings.search[0], [&a?, &b?])?;
+        let inference = benchmark::inference(
+            &settings.eval,
+            &settings.search[0],
+            [&a?, &b?],
+            Duration::from_millis(40 * multiplier),
+        )?;
         Ok(Self {
             training,
             inference,
         })
+    }
+
+    fn verified(effects: Effects, mut measure: impl FnMut(u64) -> Result<Self>) -> Result<Self> {
+        let first = measure(1)?;
+        if let Err(reason) = first.validate(effects) {
+            eprintln!("{reason}. Rechecking with three times the sample duration.");
+            return measure(3);
+        }
+        Ok(first)
     }
 
     fn validate(&self, effects: Effects) -> Result<()> {
@@ -94,10 +119,6 @@ impl Benchmarks {
             ("training", &self.training, effects.training_speed),
             ("inference", &self.inference, effects.inference_speed),
         ] {
-            println!(
-                "{name} treatment/control time ratio {:.4}, 95% CI {:?}",
-                timing.ratio, timing.ci95
-            );
             if changed(timing) && !declared {
                 return Err(format!(
                     "unexpected {name} speed change, check #[effects] declarations"
@@ -113,6 +134,8 @@ impl Benchmarks {
 struct Results {
     #[serde(flatten)]
     runtime: RunArgs,
+    git_revision: String,
+    failure: Option<String>,
     kind: ExperimentKind,
     artifacts: PathBuf,
     effects: Effects,
@@ -128,6 +151,8 @@ impl Results {
     fn new(run: RunArgs, artifacts: PathBuf, plan: &Experiment) -> Self {
         Self {
             runtime: run,
+            git_revision: git_revision(),
+            failure: None,
             kind: plan.kind,
             artifacts,
             effects: plan.effects,
@@ -174,7 +199,13 @@ impl Results {
         })
     }
 
-    fn train(&mut self, folder: &Path, arm: &str, recipe: &Recipe, dir: PathBuf) -> Result<f64> {
+    fn train(
+        &mut self,
+        folder: &Path,
+        arm: &str,
+        recipe: &mut Recipe,
+        dir: PathBuf,
+    ) -> Result<f64> {
         let slot = match arm {
             "control" => &mut self.control,
             "treatment" => &mut self.treatment,
@@ -184,22 +215,12 @@ impl Results {
 
         let new = slot.is_none();
         if new {
-            println!("Training {arm}");
-            // Publish the summary with the checkpoint so a crash before save() is recoverable.
-            let summary = "training-result.toml";
-            *slot = Some(if dir.try_exists()? {
-                toml::from_str(&fs::read_to_string(dir.join(summary))?)?
-            } else {
-                checkpoint(&dir, |output_dir| {
-                    let output = OutputArgs {
-                        run: self.runtime,
-                        output_dir,
-                    };
-                    let trained = chess_trainer::run(recipe, &output)?;
-                    fs::write(output.output_dir.join(summary), toml::to_string(&trained)?)?;
-                    Ok(trained)
-                })?
-            });
+            *slot = Some(allocation::train(
+                &dir,
+                recipe,
+                self.runtime,
+                chess_trainer::run,
+            )?);
         }
         let metrics = slot.as_ref().unwrap();
         let spent = metrics.budget_seconds;
@@ -207,7 +228,7 @@ impl Results {
         if new {
             self.save(folder)?;
         }
-        if !(3420.0..=3780.0).contains(&spent) {
+        if !allocation::in_budget(spent) {
             return Err(
                 format!("{arm} spent {spent:.1}s, outside the 60 minute budget ±5%").into(),
             );
@@ -260,15 +281,27 @@ impl Results {
                 &mut plan.candidate.training.sources,
                 plan.control.training.sources.clone(),
             );
-            self.benchmark = Some(Benchmarks::measure(
-                [&plan.control, &plan.candidate],
-                plan,
-                self.runtime,
-            )?);
+            self.benchmark = Some(Benchmarks::verified(self.effects, |multiplier| {
+                Benchmarks::measure(
+                    [&plan.control, &plan.candidate],
+                    plan,
+                    self.runtime,
+                    multiplier,
+                )
+            })?);
             plan.candidate.training.sources = sources;
             self.save(folder)?;
         }
         let timing = self.benchmark.as_ref().unwrap();
+        for (name, timing) in [
+            ("training", &timing.training),
+            ("inference", &timing.inference),
+        ] {
+            println!(
+                "{name} treatment/control time ratio {:.4}, 95% CI {:?}",
+                timing.ratio, timing.ci95
+            );
+        }
         timing.validate(self.effects)?;
         let mut seconds = timing.training.control_seconds;
         let train_ratio = if changed(&timing.training) {
@@ -296,7 +329,7 @@ impl Results {
                 allocation::fit(&mut plan.control, seconds)?;
             }
             baseline = shared.join("control");
-            seconds = self.train(folder, "control", &plan.control, baseline.clone())?;
+            seconds = self.train(folder, "control", &mut plan.control, baseline.clone())?;
         }
         if plan.fresh {
             self.generate(pool, &mut plan.datagen[1], incumbent, &mut plan.candidate)?;
@@ -304,7 +337,7 @@ impl Results {
         if plan.fresh || plan.mix_changed || train_ratio != 1. {
             allocation::fit(&mut plan.candidate, seconds * train_ratio)?;
         }
-        seconds = self.train(folder, "treatment", &plan.candidate, candidate.clone())?;
+        seconds = self.train(folder, "treatment", &mut plan.candidate, candidate.clone())?;
         Ok((baseline, candidate, seconds))
     }
 
@@ -342,7 +375,7 @@ impl Results {
             self.train(
                 folder,
                 "successor",
-                &plan.candidate,
+                &mut plan.candidate,
                 self.artifacts.join("successor"),
             )?;
             self.successor_check = Some(compare(
@@ -401,12 +434,23 @@ fn atomic(path: &Path, contents: impl AsRef<[u8]>) -> Result<()> {
     Ok(())
 }
 
+fn git_revision() -> String {
+    std::process::Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        .unwrap_or_else(|| "unknown".into())
+}
+
 fn config_root() -> PathBuf {
     PathBuf::from(chess_config::repo_config_path(""))
 }
 
 #[derive(Serialize, Deserialize)]
 struct Frozen {
+    git_revision: String,
     runtime: RunArgs,
     snapshot: Snapshot,
 }
@@ -421,6 +465,7 @@ fn start(folder: &Path, artifacts: PathBuf, root: &Path, run: RunArgs) -> Result
             folder,
             &artifacts,
             Frozen {
+                git_revision: git_revision(),
                 runtime: run,
                 snapshot,
             },
@@ -432,6 +477,7 @@ fn start(folder: &Path, artifacts: PathBuf, root: &Path, run: RunArgs) -> Result
     atomic(
         &artifacts.join("snapshot.toml"),
         toml::to_string(&Frozen {
+            git_revision: git_revision(),
             runtime: run,
             snapshot,
         })?,
@@ -486,7 +532,9 @@ fn existing(folder: &Path, artifacts: &Path, action: Action<'_>) -> Result<()> {
     if promote && !results.passed() {
         return Err("all required matches must pass before promotion".into());
     }
-    let Frozen { runtime, snapshot } = frozen;
+    let Frozen {
+        runtime, snapshot, ..
+    } = frozen;
     if fs::read_to_string(folder.join("experiment.toml"))? != snapshot.plan {
         return Err("experiment plan changed since startup".into());
     }
@@ -566,6 +614,26 @@ mod tests {
     }
 
     #[test]
+    fn unexpected_speed_gets_one_longer_measurement() -> Result<()> {
+        let measure = |ratio| -> Result<Benchmarks> {
+            Ok(Benchmarks {
+                training: benchmark::summarize([[1., ratio]; 31])?,
+                inference: benchmark::summarize([[1., 1.]; 31])?,
+            })
+        };
+        for (first, second, expected) in [(1., 1., true), (1.1, 1., true), (1.1, 1.1, false)] {
+            let mut calls = Vec::new();
+            let timing = Benchmarks::verified(Effects::default(), |duration| {
+                calls.push(duration);
+                measure(if duration == 1 { first } else { second })
+            })?;
+            assert_eq!(calls, if first == 1. { vec![1] } else { vec![1, 3] });
+            assert_eq!(timing.validate(Effects::default()).is_ok(), expected);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn requires_both_a_material_and_significant_change() {
         let mut timing = Timing {
             control_seconds: 1.,
@@ -596,6 +664,7 @@ mod tests {
                 seed: 42,
                 device: chess_config::DeviceConfig::Cuda,
             },
+            1,
         )?;
         println!("{}", toml::to_string_pretty(&timing)?);
         timing.validate(experiment.effects)
@@ -684,18 +753,20 @@ mod tests {
             )?;
             assert_eq!(paths[0].dataset, recipe.training.sources[0].dataset);
             recipe.training.num_positions = 100.try_into()?;
-            // A tiny run should finish training but fail the promotion budget gate.
+            // The retry needs more positions than this tiny pool can supply.
+            let missed = tmp.path().join(name).with_extension("budget-miss");
             for _ in 0..2 {
                 let err = results
                     .train(tmp.path(), name, recipe, tmp.path().join(name))
                     .unwrap_err();
                 assert!(
-                    err.to_string().contains("outside the 60 minute budget"),
+                    err.to_string()
+                        .contains("available after holding out games"),
                     "{err}"
                 );
-                results = toml::from_str(&fs::read_to_string(tmp.path().join("results.toml"))?)?;
+                assert!(missed.is_dir());
             }
-            ModelEvaluator::load(&tmp.path().join(name), chess_config::DeviceConfig::Cpu)?;
+            ModelEvaluator::load(&missed, chess_config::DeviceConfig::Cpu)?;
         }
         assert_ne!(
             plan.candidate.training.sources[0].dataset,
