@@ -11,6 +11,15 @@ const TEMPLATE: &str = r#"kind = "improvement"
 [treatment.model]
 # ffn_width = 192
 "#;
+pub(super) const SWEEP: &str = r#"kind = "improvement"
+screening = { mode = "loss", require_gain = false }
+
+[variants.low.training.optimizer]
+learning_rate = 0.0015
+
+[variants.high.training.optimizer]
+learning_rate = 0.003
+"#;
 const MODELS: &str = "/data/chess/chess-engine-5/models";
 
 pub fn slug(name: &str) -> std::result::Result<String, String> {
@@ -31,12 +40,24 @@ pub fn slug(name: &str) -> std::result::Result<String, String> {
     Ok(clean)
 }
 
-pub fn create(name: &str) -> Result<PathBuf> {
+pub fn create(name: &str, sweep: bool) -> Result<PathBuf> {
     let date = chrono::Local::now().format("%Y.%m.%d").to_string();
-    allocate(Path::new(REPORTS), Path::new(MODELS), &date, name)
+    allocate(
+        Path::new(REPORTS),
+        Path::new(MODELS),
+        &date,
+        name,
+        if sweep { SWEEP } else { TEMPLATE },
+    )
 }
 
-fn allocate(reports: &Path, models: &Path, date: &str, name: &str) -> Result<PathBuf> {
+fn allocate(
+    reports: &Path,
+    models: &Path,
+    date: &str,
+    name: &str,
+    template: &str,
+) -> Result<PathBuf> {
     let prefix = format!("{date}-");
     let mut last = 0u32;
     for root in [reports, models] {
@@ -59,7 +80,7 @@ fn allocate(reports: &Path, models: &Path, date: &str, name: &str) -> Result<Pat
     let folder = reports.join(&id);
     fs::create_dir(&folder)?;
     let plan = folder.join("experiment.toml");
-    fs::write(&plan, TEMPLATE)?;
+    fs::write(&plan, template)?;
     Ok(plan)
 }
 
@@ -113,14 +134,14 @@ mod tests {
         fs::create_dir_all(reports.join("2026.12.24-9-test"))?;
         fs::create_dir_all(models.join("2026.12.24-10-orphan"))?;
         let name = slug("Wider FFN")?;
-        let plan = allocate(&reports, &models, "2026.12.24", &name)?;
+        let plan = allocate(&reports, &models, "2026.12.24", &name, TEMPLATE)?;
         let id = "2026.12.24-11-wider-ffn";
         let report = reports.join(id);
         assert_eq!(plan, report.join("experiment.toml"));
         let _: crate::plan::Plan = toml::from_str(&fs::read_to_string(plan)?)?;
         assert!(!models.join(id).exists());
         assert_eq!(find(&reports, "Wider FFN")?, report);
-        let next = allocate(&reports, &models, "2026.12.24", &name)?;
+        let next = allocate(&reports, &models, "2026.12.24", &name, TEMPLATE)?;
         assert!(find(&reports, &name).is_err());
         assert_eq!(
             find(&reports, "2026.12.24-12-wider-ffn")?,

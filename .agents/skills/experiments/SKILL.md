@@ -7,7 +7,7 @@ description: Plan, run, and interpret experiments on training data, model archit
 
 Run experiments sequentially. Finish each evaluation and promotion decision before starting the next experiment.
 
-Use `experiment` for individual promotion tests. Choose the kind before running.
+Use `experiment` for promotion tests and sweeps. Choose the kind before running.
 
 * `improvement` is the default choice and requires a gainer.
 * `ablation` allows non-regression when removing significant complexity.
@@ -15,13 +15,13 @@ Use `experiment` for individual promotion tests. Choose the kind before running.
 
 Freeze the candidate before drawing a fresh seed independent of screening. Resume interrupted runs. Never retry a failed comparison with another seed. Review `results.toml` before using `experiment promote`.
 
+Keep each training run within 60 minutes ±5%. Charge whole games once, including filtered positions. Exclude held-out games and unused surplus.
+
 ## Sweeps
 
-Treat a sweep as one experiment. Screen all variants from the same baseline and send one candidate to the runner for confirmation.
+Screen named variants together. Use held-out loss only when evaluation data, targets and loss definitions are comparable. Otherwise use a fixed-pair nElo gauntlet.
 
-* Keep each training run within 60 minutes ±5% as reported by the trainer. Charge whole games once, including positions later filtered out. Exclude held-out games and unused surplus from training and training sample selection.
-* Use held-out loss for screening only when evaluation data, targets and loss definitions are comparable. Use a gauntlet to compare candidates by nElo against a common baseline.
-* Supply match-only 95% bounds to nElo charts. Include training variance for one training run per candidate against a fixed checkpoint. Search comparisons use match uncertainty alone.
+Append variants before confirmation if needed. Review the results and manually confirm one variant with a fresh seed. A failed confirmation ends the sweep.
 
 ## Outside the runner
 

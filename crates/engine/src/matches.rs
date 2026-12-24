@@ -45,7 +45,7 @@ pub struct Options {
     search_threads: NonZeroUsize,
     leaves_per_game: NonZeroU16,
     baseline_visits_per_move: [NonZeroU32; 2],
-    max_pairs: u64,
+    pub max_pairs: u64,
     min_passed_gainer_pairs: u64,
     sprt: SprtPresets,
 }
@@ -76,8 +76,8 @@ pub struct MatchResult {
     pub verdict: Verdict,
     pairs: u64,
     #[serde(rename = "nElo")]
-    nelo: Option<f64>,
-    ci95: Option<[f64; 2]>,
+    pub nelo: Option<f64>,
+    pub ci95: Option<[f64; 2]>,
     wdl: [u64; 3],
     counts: [u64; 5],
     candidate_visits: [NonZeroU32; 2],

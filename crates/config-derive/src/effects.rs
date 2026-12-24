@@ -55,10 +55,12 @@ pub fn expand(item: &DeriveInput) -> Result<TokenStream> {
         if flags.is_empty() {
             return Err(Error::new_spanned(attr, "specify effects or none"));
         }
+        let mut changes_loss = false;
         let (mut training_speed, mut inference_speed) = (false, false);
         for flag in &flags {
             match flag.to_string().as_str() {
                 "none" if flags.len() == 1 => (),
+                "changes_loss" if training && !changes_loss => changes_loss = true,
                 "training_speed" if training && !training_speed => training_speed = true,
                 "inference_speed" if inference && !inference_speed => inference_speed = true,
                 _ => {
@@ -73,6 +75,7 @@ pub fn expand(item: &DeriveInput) -> Result<TokenStream> {
             if self.#key != other.#key {
                 changes.include(::chess_config::Effects {
                     training: #training, inference: #inference,
+                    changes_loss: #changes_loss,
                     training_speed: #training_speed, inference_speed: #inference_speed,
                 });
             }

@@ -138,6 +138,7 @@ pub use chess_config_derive::Compare;
 pub struct Effects {
     pub training: bool,
     pub inference: bool,
+    pub changes_loss: bool,
     pub training_speed: bool,
     pub inference_speed: bool,
 }
@@ -146,6 +147,7 @@ impl Effects {
     pub fn include(&mut self, other: Self) {
         self.training |= other.training;
         self.inference |= other.inference;
+        self.changes_loss |= other.changes_loss;
         self.training_speed |= other.training_speed;
         self.inference_speed |= other.inference_speed;
     }

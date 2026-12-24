@@ -110,6 +110,7 @@ mod tests {
             }
         );
         let both = Effects {
+            changes_loss: false,
             training: true,
             inference: true,
             training_speed: true,

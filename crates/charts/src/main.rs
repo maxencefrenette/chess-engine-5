@@ -1,6 +1,5 @@
-use chess_charts::{
-    Gauntlet, Result, loss_categorical, loss_numeric, nelo_categorical, nelo_numeric,
-};
+use chess_charts::{Calibration, Gauntlet, Result};
+use chess_config::TomlConfig;
 use serde::de::DeserializeOwned;
 use std::{env, path::Path};
 
@@ -26,6 +25,7 @@ fn read_csv<T: DeserializeOwned>(path: &str) -> Result<Vec<T>> {
 fn run() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     let args: Vec<_> = args.iter().map(String::as_str).collect();
+    let calibration = || Calibration::from_repo_file("eval-model.toml");
     match args.as_slice() {
         [] | ["--help"] => {
             println!("{USAGE}");
@@ -44,16 +44,21 @@ fn run() -> Result<()> {
                 _ => return Err(USAGE.into()),
             };
             if *kind == "nelo-numeric" {
-                nelo_numeric(Path::new(output), label, gauntlet, &read_csv(input)?)
+                calibration()?.nelo_numeric(Path::new(output), label, gauntlet, &read_csv(input)?)
             } else {
-                nelo_categorical(Path::new(output), label, gauntlet, &read_csv(input)?)
+                calibration()?.nelo_categorical(
+                    Path::new(output),
+                    label,
+                    gauntlet,
+                    &read_csv(input)?,
+                )
             }
         }
         ["loss-numeric", output, label, input] => {
-            loss_numeric(Path::new(output), label, &read_csv(input)?)
+            calibration()?.loss_numeric(Path::new(output), label, &read_csv(input)?)
         }
         ["loss-categorical", output, label, input] => {
-            loss_categorical(Path::new(output), label, &read_csv(input)?)
+            calibration()?.loss_categorical(Path::new(output), label, &read_csv(input)?)
         }
         _ => Err(USAGE.into()),
     }

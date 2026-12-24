@@ -30,10 +30,10 @@ pub struct TrainingConfig {
     #[effects(training_speed)]
     pub(crate) reply_hidden: NonZeroUsize,
     #[range(min = 0.0, max = 1.0)]
-    #[effects(none)]
+    #[effects(changes_loss)]
     pub(crate) root_wdl_fraction: f64,
     #[range(min_exclusive = 0.0)]
-    #[effects(none)]
+    #[effects(changes_loss)]
     pub(crate) value_loss_weight: f64,
     #[effects(none)]
     pub num_positions: NonZeroUsize,

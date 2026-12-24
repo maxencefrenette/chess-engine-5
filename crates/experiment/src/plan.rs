@@ -68,11 +68,19 @@ fn patch<T: Serialize + serde::de::DeserializeOwned>(base: &T, change: toml::Val
 
 impl Experiment {
     pub fn resolve(snapshot: &Snapshot) -> Result<Self> {
-        let (kind, mut fields) = match toml::from_str(&snapshot.plan)? {
+        let (kind, fields) = match toml::from_str(&snapshot.plan)? {
             Plan::Improvement { treatment } => (ExperimentKind::Improvement, treatment),
             Plan::Ablation { treatment } => (ExperimentKind::Ablation, treatment),
             Plan::DataRefresh {} => (ExperimentKind::DataRefresh, Table::new()),
         };
+        Self::from_fields(snapshot, kind, fields)
+    }
+
+    pub fn from_fields(
+        snapshot: &Snapshot,
+        kind: ExperimentKind,
+        mut fields: Table,
+    ) -> Result<Self> {
         let control: Recipe = toml::from_str(&snapshot.model)?;
         control.training.validate_sources()?;
         let eval: Options = toml::from_str(&snapshot.eval)?;

@@ -6,6 +6,7 @@ use serde::Deserialize;
 fn allowed(package: &str) -> &'static [&'static str] {
     match package {
         "experiment" => &[
+            "chess-charts",
             "chess-config",
             "chess-engine",
             "chess-trainer",

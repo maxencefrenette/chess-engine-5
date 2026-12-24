@@ -10,6 +10,8 @@ workspace = true
 cuda = ["chess-engine/cuda", "chess-trainer/cuda"]
 
 [dependencies]
+chess-charts = { path = "../charts" }
+rand = "0.9"
 chess-config = { path = "../config" }
 chess-engine = { path = "../engine" }
 chess-trainer = { path = "../trainer" }

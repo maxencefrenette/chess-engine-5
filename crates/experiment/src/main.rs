@@ -23,6 +23,7 @@ mod folders;
 mod plan;
 mod promote;
 mod recipe;
+mod sweep;
 use plan::{Experiment, Snapshot};
 use recipe::ExperimentKind;
 
@@ -37,9 +38,17 @@ enum Cli {
     /// Change visits under treatment.datagen.sources.NAME and epochs or proportions
     /// under treatment.training.sources.NAME. A zero proportion drops that source.
     /// For a refresh use only kind = "data_refresh".
+    ///
+    /// To screen named variants add screening = { mode = "loss" } or
+    /// screening = { mode = "gauntlet", pairs = 250 } above the tables.
+    /// Set require_gain = true inside screening to require a win over the control.
+    /// Each [variants.NAME] overrides the shared [treatment], e.g. [variants.low.training.optimizer].
     New {
         #[arg(value_parser = folders::slug)]
         name: String,
+        /// Start with a two-variant sweep template.
+        #[arg(long)]
+        sweep: bool,
     },
     /// Run a plan by short name or full dated folder name.
     Run {
@@ -47,8 +56,10 @@ enum Cli {
         #[command(flatten)]
         run: RunArgs,
     },
-    /// Continue an interrupted experiment with its original settings and seed.
+    /// Continue an interrupted experiment or screen newly appended variants.
     Resume { name: String },
+    /// Freeze one screened variant and run its promotion test with a fresh seed.
+    Confirm { name: String, variant: String },
     /// Adopt a passing treatment if the baseline is still current.
     Promote { name: String },
 }
@@ -144,6 +155,13 @@ impl Results {
                     .is_some_and(|m| m.verdict == Verdict::Passed))
     }
 
+    fn visit_ratio(&self) -> f64 {
+        self.benchmark
+            .as_ref()
+            .filter(|t| changed(&t.inference))
+            .map_or(1., |t| t.inference.ratio.recip())
+    }
+
     fn scaled(&self) -> bool {
         self.benchmark
             .as_ref()
@@ -156,14 +174,14 @@ impl Results {
         })
     }
 
-    fn train(&mut self, folder: &Path, arm: &str, recipe: &Recipe) -> Result<f64> {
+    fn train(&mut self, folder: &Path, arm: &str, recipe: &Recipe, dir: PathBuf) -> Result<f64> {
         let slot = match arm {
             "control" => &mut self.control,
             "treatment" => &mut self.treatment,
             "successor" => &mut self.successor,
             _ => unreachable!(),
         };
-        let dir = self.artifacts.join(arm);
+
         let new = slot.is_none();
         if new {
             println!("Training {arm}");
@@ -199,12 +217,11 @@ impl Results {
 
     fn generate(
         &self,
-        arm: &str,
+        dir: PathBuf,
         config: &mut self_play::Config,
         teacher: &Path,
         recipe: &mut Recipe,
     ) -> Result<()> {
-        let dir = self.artifacts.join(format!("{arm}-data"));
         let index = dir.join("datasets.json");
         let paths: chess_config::Sources<PathBuf> = if index.try_exists()? {
             serde_json::from_slice(&fs::read(index)?)?
@@ -225,7 +242,13 @@ impl Results {
         allocation::attach(recipe, paths)
     }
 
-    fn prepare(&mut self, folder: &Path, plan: &mut Experiment) -> Result<(PathBuf, PathBuf, f64)> {
+    fn prepare(
+        &mut self,
+        folder: &Path,
+        plan: &mut Experiment,
+        shared: &Path,
+        pool: PathBuf,
+    ) -> Result<(PathBuf, PathBuf, f64)> {
         let incumbent = &plan.eval.baseline_dir;
         if plan.search_only() {
             return Ok((incumbent.clone(), incumbent.clone(), 0.));
@@ -265,63 +288,63 @@ impl Results {
         if self.kind != ExperimentKind::DataRefresh {
             if plan.fresh {
                 self.generate(
-                    "control",
+                    shared.join("control-data"),
                     &mut plan.datagen[0],
                     incumbent,
                     &mut plan.control,
                 )?;
                 allocation::fit(&mut plan.control, seconds)?;
             }
-            seconds = self.train(folder, "control", &plan.control)?;
-            baseline = self.artifacts.join("control");
+            baseline = shared.join("control");
+            seconds = self.train(folder, "control", &plan.control, baseline.clone())?;
         }
         if plan.fresh {
-            self.generate(
-                "treatment",
-                &mut plan.datagen[1],
-                incumbent,
-                &mut plan.candidate,
-            )?;
+            self.generate(pool, &mut plan.datagen[1], incumbent, &mut plan.candidate)?;
         }
         if plan.fresh || plan.mix_changed || train_ratio != 1. {
             allocation::fit(&mut plan.candidate, seconds * train_ratio)?;
         }
-        seconds = self.train(folder, "treatment", &plan.candidate)?;
+        seconds = self.train(folder, "treatment", &plan.candidate, candidate.clone())?;
         Ok((baseline, candidate, seconds))
     }
 
     fn run(&mut self, folder: &Path, mut plan: Experiment) -> Result<()> {
-        let (baseline, candidate, seconds) = self.prepare(folder, &mut plan)?;
+        let (baseline, candidate, seconds) = self.prepare(
+            folder,
+            &mut plan,
+            &self.artifacts.clone(),
+            self.artifacts.join("treatment-data"),
+        )?;
         if self.comparison.is_none() {
             let mode = match self.kind {
                 ExperimentKind::Improvement => Mode::Gainer,
                 ExperimentKind::Ablation => Mode::NonRegression,
                 ExperimentKind::DataRefresh => Mode::DataRefresh,
             };
-            let ratio = if self.scaled() {
-                self.benchmark.as_ref().unwrap().inference.ratio.recip()
-            } else {
-                1.
-            };
             self.comparison = Some(compare(
                 &plan.eval,
                 [&baseline, &candidate],
                 plan.search,
                 mode,
-                ratio,
+                self.visit_ratio(),
                 self.runtime,
             )?);
             self.save(folder)?;
         }
         if !self.completed() {
             self.generate(
-                "successor",
+                self.artifacts.join("successor-data"),
                 &mut plan.datagen[1],
                 &candidate,
                 &mut plan.candidate,
             )?;
             allocation::fit(&mut plan.candidate, seconds)?;
-            self.train(folder, "successor", &plan.candidate)?;
+            self.train(
+                folder,
+                "successor",
+                &plan.candidate,
+                self.artifacts.join("successor"),
+            )?;
             self.successor_check = Some(compare(
                 &plan.eval,
                 [&candidate, &self.artifacts.join("successor")],
@@ -393,6 +416,16 @@ fn start(folder: &Path, artifacts: PathBuf, root: &Path, run: RunArgs) -> Result
         return Err("experiment already has results, use resume for interrupted runs".into());
     }
     let snapshot = Snapshot::read(root, folder)?;
+    if sweep::is_sweep(&snapshot.plan)? {
+        return sweep::start(
+            folder,
+            &artifacts,
+            Frozen {
+                runtime: run,
+                snapshot,
+            },
+        );
+    }
     let plan = Experiment::resolve(&snapshot)?;
     fs::create_dir(&artifacts)?;
     let _lock = lock(&artifacts)?;
@@ -425,8 +458,24 @@ fn lock(artifacts: &Path) -> Result<fs::File> {
     Ok(file)
 }
 
-fn existing(folder: &Path, artifacts: &Path, promote: bool) -> Result<()> {
+#[derive(Clone, Copy)]
+enum Action<'a> {
+    Resume,
+    Confirm(&'a str),
+    Promote,
+}
+
+fn existing(folder: &Path, artifacts: &Path, action: Action<'_>) -> Result<()> {
     let _lock = lock(artifacts)?;
+    let frozen: Frozen = toml::from_str(&fs::read_to_string(artifacts.join("snapshot.toml"))?)?;
+    if sweep::is_sweep(&frozen.snapshot.plan)? {
+        return sweep::existing(folder, artifacts, frozen, action);
+    }
+    let promote = match action {
+        Action::Resume => false,
+        Action::Promote => true,
+        Action::Confirm(_) => return Err("confirm requires a sweep".into()),
+    };
     let mut results: Results = toml::from_str(&fs::read_to_string(folder.join("results.toml"))?)?;
     if results.artifacts != artifacts {
         return Err("artifact directory does not match experiment".into());
@@ -437,9 +486,7 @@ fn existing(folder: &Path, artifacts: &Path, promote: bool) -> Result<()> {
     if promote && !results.passed() {
         return Err("all required matches must pass before promotion".into());
     }
-    let Frozen { runtime, snapshot } = toml::from_str(&fs::read_to_string(
-        results.artifacts.join("snapshot.toml"),
-    )?)?;
+    let Frozen { runtime, snapshot } = frozen;
     if fs::read_to_string(folder.join("experiment.toml"))? != snapshot.plan {
         return Err("experiment plan changed since startup".into());
     }
@@ -461,20 +508,24 @@ fn existing(folder: &Path, artifacts: &Path, promote: bool) -> Result<()> {
 fn main() -> Result<()> {
     let command = Cli::parse();
     match &command {
-        Cli::New { name } => {
-            println!("{}", folders::create(name)?.display());
+        Cli::New { name, sweep } => {
+            println!("{}", folders::create(name, *sweep)?.display());
             Ok(())
         }
         Cli::Run { name, run } => {
             let folder = folders::resolve(name)?;
             start(&folder, folders::artifacts(&folder)?, &config_root(), *run)
         }
-        Cli::Resume { name } | Cli::Promote { name } => {
+        Cli::Resume { name } | Cli::Promote { name } | Cli::Confirm { name, .. } => {
             let folder = folders::resolve(name)?;
             existing(
                 &folder,
                 &folders::artifacts(&folder)?,
-                matches!(command, Cli::Promote { .. }),
+                match &command {
+                    Cli::Promote { .. } => Action::Promote,
+                    Cli::Confirm { variant, .. } => Action::Confirm(variant),
+                    _ => Action::Resume,
+                },
             )
         }
     }
@@ -579,16 +630,16 @@ mod tests {
         let path = folder.join("results.toml");
         let mut results: Results = toml::from_str(&fs::read_to_string(&path)?)?;
         assert!(results.completed() && !results.passed() && results.benchmark.is_none());
-        assert!(existing(folder, &artifacts, false).is_err());
-        assert!(existing(folder, &artifacts, true).is_err());
+        assert!(existing(folder, &artifacts, Action::Resume).is_err());
+        assert!(existing(folder, &artifacts, Action::Promote).is_err());
         results.comparison = None;
         results.runtime.seed += 1;
         results.save(folder)?;
-        assert!(existing(folder, &artifacts, false).is_err());
+        assert!(existing(folder, &artifacts, Action::Resume).is_err());
         results.runtime.seed = run.seed;
         results.save(folder)?;
         fs::remove_file(folder.join("engine.toml"))?;
-        existing(folder, &artifacts, false)?;
+        existing(folder, &artifacts, Action::Resume)?;
         let results: Results = toml::from_str(&fs::read_to_string(&path)?)?;
         assert!(results.completed());
         assert_eq!(results.runtime.seed, 12345);
@@ -618,14 +669,26 @@ mod tests {
                 pool.total_games = 6.try_into()?;
                 source.epochs = 1.;
             }
-            results.generate(name, config, &plan.eval.baseline_dir, recipe)?;
+            results.generate(
+                tmp.path().join(format!("{name}-data")),
+                config,
+                &plan.eval.baseline_dir,
+                recipe,
+            )?;
             let paths = recipe.training.sources.clone();
-            results.generate(name, config, Path::new("should-not-reload"), recipe)?;
+            results.generate(
+                tmp.path().join(format!("{name}-data")),
+                config,
+                Path::new("should-not-reload"),
+                recipe,
+            )?;
             assert_eq!(paths[0].dataset, recipe.training.sources[0].dataset);
             recipe.training.num_positions = 100.try_into()?;
             // A tiny run should finish training but fail the promotion budget gate.
             for _ in 0..2 {
-                let err = results.train(tmp.path(), name, recipe).unwrap_err();
+                let err = results
+                    .train(tmp.path(), name, recipe, tmp.path().join(name))
+                    .unwrap_err();
                 assert!(
                     err.to_string().contains("outside the 60 minute budget"),
                     "{err}"

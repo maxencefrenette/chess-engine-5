@@ -3,7 +3,6 @@ mod style;
 
 use std::{error::Error, ops::Range, path::Path};
 
-use chess_config::TomlConfig;
 use plotters::{
     prelude::*,
     style::text_anchor::{HPos, Pos, VPos},
@@ -47,44 +46,58 @@ pub enum Gauntlet {
     Search,
 }
 
-pub fn nelo_numeric(
-    path: &Path,
-    x_label: &str,
-    gauntlet: Gauntlet,
-    rows: &[NumericNelo],
-) -> Result<()> {
-    let points = rows
-        .iter()
-        .map(|r| Point::nelo(r.x, r.nelo, r.lower, r.upper))
-        .collect();
-    draw(path, x_label, Metric::Nelo(gauntlet), Axis::Numeric, points)
+#[derive(Deserialize, chess_config::TomlConfig)]
+pub struct Calibration {
+    pub loss_stddev: f64,
+    pub training_nelo_stddev: f64,
 }
 
-pub fn nelo_categorical(
-    path: &Path,
-    x_label: &str,
-    gauntlet: Gauntlet,
-    rows: &[CategoricalNelo],
-) -> Result<()> {
-    let labels = rows.iter().map(|r| r.label.as_str()).collect();
-    let points = rows
-        .iter()
-        .enumerate()
-        .map(|(i, r)| Point::nelo(i as f64, r.nelo, r.lower, r.upper))
-        .collect();
-    draw(
-        path,
-        x_label,
-        Metric::Nelo(gauntlet),
-        Axis::Categories(labels),
-        points,
-    )
-}
+impl Calibration {
+    pub fn nelo_numeric(
+        &self,
+        path: &Path,
+        x_label: &str,
+        gauntlet: Gauntlet,
+        rows: &[NumericNelo],
+    ) -> Result<()> {
+        let points = rows
+            .iter()
+            .map(|r| Point::nelo(r.x, r.nelo, r.lower, r.upper))
+            .collect();
+        draw(
+            path,
+            x_label,
+            self.nelo_metric(gauntlet),
+            Axis::Numeric,
+            points,
+        )
+    }
 
-#[derive(Deserialize, TomlConfig)]
-struct Calibration {
-    loss_stddev: f64,
-    training_nelo_stddev: f64,
+    pub fn nelo_categorical(
+        &self,
+        path: &Path,
+        x_label: &str,
+        gauntlet: Gauntlet,
+        rows: &[CategoricalNelo],
+    ) -> Result<()> {
+        let labels = rows.iter().map(|r| r.label.as_str()).collect();
+        let points = rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| Point::nelo(i as f64, r.nelo, r.lower, r.upper))
+            .collect();
+        draw(
+            path,
+            x_label,
+            self.nelo_metric(gauntlet),
+            Axis::Categories(labels),
+            points,
+        )
+    }
+
+    fn nelo_metric(&self, gauntlet: Gauntlet) -> Metric {
+        Metric::Nelo(gauntlet, self.training_nelo_stddev)
+    }
 }
 
 fn margin(stddev: f64) -> Result<f64> {
@@ -94,32 +107,38 @@ fn margin(stddev: f64) -> Result<f64> {
     Ok(1.96 * stddev)
 }
 
-pub fn loss_numeric(path: &Path, x_label: &str, rows: &[NumericLoss]) -> Result<()> {
-    let margin = margin(Calibration::from_repo_file("eval-model.toml")?.loss_stddev)?;
-    let points = rows
-        .iter()
-        .map(|r| Point::loss(r.x, r.loss, margin))
-        .collect();
-    draw(path, x_label, Metric::Loss, Axis::Numeric, points)
-}
+impl Calibration {
+    pub fn loss_numeric(&self, path: &Path, x_label: &str, rows: &[NumericLoss]) -> Result<()> {
+        let margin = margin(self.loss_stddev)?;
+        let points = rows
+            .iter()
+            .map(|r| Point::loss(r.x, r.loss, margin))
+            .collect();
+        draw(path, x_label, Metric::Loss, Axis::Numeric, points)
+    }
 
-pub fn loss_categorical(path: &Path, x_label: &str, rows: &[CategoricalLoss]) -> Result<()> {
-    let margin = margin(Calibration::from_repo_file("eval-model.toml")?.loss_stddev)?;
-    let labels = rows.iter().map(|r| r.label.as_str()).collect();
-    let points = rows
-        .iter()
-        .enumerate()
-        .map(|(i, r)| Point::loss(i as f64, r.loss, margin))
-        .collect();
-    draw(
-        path,
-        x_label,
-        Metric::Loss,
-        Axis::Categories(labels),
-        points,
-    )
+    pub fn loss_categorical(
+        &self,
+        path: &Path,
+        x_label: &str,
+        rows: &[CategoricalLoss],
+    ) -> Result<()> {
+        let margin = margin(self.loss_stddev)?;
+        let labels = rows.iter().map(|r| r.label.as_str()).collect();
+        let points = rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| Point::loss(i as f64, r.loss, margin))
+            .collect();
+        draw(
+            path,
+            x_label,
+            Metric::Loss,
+            Axis::Categories(labels),
+            points,
+        )
+    }
 }
-
 struct Point {
     x: f64,
     y: f64,
@@ -155,7 +174,7 @@ enum Axis<'a> {
 
 enum Metric {
     Loss,
-    Nelo(Gauntlet),
+    Nelo(Gauntlet, f64),
 }
 
 fn range(values: impl Iterator<Item = f64>) -> Result<Range<f64>> {
@@ -201,14 +220,13 @@ fn prepare_y_axis(points: &mut [Point], metric: &Metric) -> Result<Range<f64>> {
             return Err("expected lower <= estimate <= upper".into());
         }
     }
-    if let Metric::Nelo(Gauntlet::Model) = metric {
-        let training_margin =
-            margin(Calibration::from_repo_file("eval-model.toml")?.training_nelo_stddev)?;
+    if let Metric::Nelo(Gauntlet::Model, sd) = metric {
+        let training_margin = margin(*sd)?;
         for point in points.iter_mut() {
             point.include_training_noise(training_margin);
         }
     }
-    let zero = matches!(metric, Metric::Nelo(_)).then_some(0.0);
+    let zero = matches!(metric, Metric::Nelo(..)).then_some(0.0);
     range(points.iter().flat_map(|p| [p.lower, p.upper]).chain(zero))
 }
 
@@ -246,8 +264,8 @@ fn draw(
     };
 
     let (name, y_label) = match metric {
-        Metric::Nelo(Gauntlet::Model) => ("nElo", "nElo (95% CI, match + training)"),
-        Metric::Nelo(Gauntlet::Search) => ("nElo", "nElo (95% CI, match only)"),
+        Metric::Nelo(Gauntlet::Model, _) => ("nElo", "nElo (95% CI, match + training)"),
+        Metric::Nelo(Gauntlet::Search, _) => ("nElo", "nElo (95% CI, match only)"),
         Metric::Loss => ("Loss", "Loss (95% CI)"),
     };
     let root = SVGBackend::new(path, (width, 420)).into_drawing_area();
@@ -284,7 +302,7 @@ fn draw(
                 .pos(Pos::new(HPos::Center, VPos::Top)),
         ))?;
     }
-    if matches!(metric, Metric::Nelo(_)) {
+    if matches!(metric, Metric::Nelo(..)) {
         chart.draw_series([PathElement::new(
             [(x.start, 0.0), (x.end, 0.0)],
             INK.mix(0.4),
@@ -323,7 +341,7 @@ mod tests {
     #[test]
     fn search_keeps_match_bounds() -> Result<()> {
         let mut points = [Point::nelo(1.0, 5.0, -10.0, 21.0)];
-        prepare_y_axis(&mut points, &Metric::Nelo(Gauntlet::Search))?;
+        prepare_y_axis(&mut points, &Metric::Nelo(Gauntlet::Search, 0.))?;
         assert_eq!((points[0].lower, points[0].upper), (-10.0, 21.0));
         Ok(())
     }
