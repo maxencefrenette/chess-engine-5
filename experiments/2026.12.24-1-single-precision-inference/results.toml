@@ -1,0 +1,53 @@
+device = "cuda"
+seed = 4143107739371096889
+kind = "ablation"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.24-1-single-precision-inference"
+
+[effects]
+training = false
+inference = true
+training_speed = false
+inference_speed = true
+
+[benchmark.training]
+control_seconds = 0.00008754321025871129
+treatment_seconds = 0.00008745504360056133
+ratio = 0.9989392134739674
+ci95 = [
+    0.9908136749721644,
+    1.0071313884964523,
+]
+
+[benchmark.inference]
+control_seconds = 0.0013924570779070761
+treatment_seconds = 0.0021027660934634976
+ratio = 1.510413236458503
+ci95 = [
+    1.4995022686700676,
+    1.5214035967364112,
+]
+
+[comparison]
+verdict = "failed"
+pairs = 121
+nElo = -115.04585969811737
+ci95 = [
+    -161.6917140566503,
+    -68.32753040784422,
+]
+wdl = [
+    49,
+    83,
+    110,
+]
+counts = [
+    24,
+    37,
+    40,
+    16,
+    4,
+]
+candidate_visits = [
+    397,
+    662,
+]

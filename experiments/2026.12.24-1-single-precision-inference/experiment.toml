@@ -1,0 +1,4 @@
+kind = "ablation"
+
+[treatment.inference]
+precision = "f32"
