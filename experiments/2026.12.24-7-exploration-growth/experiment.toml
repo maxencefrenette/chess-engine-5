@@ -1,0 +1,23 @@
+kind = "improvement"
+screening = { mode = "gauntlet", pairs = 250, require_gain = true }
+
+# Match the old scale near 16 internal visits and 512 root visits.
+[variants.power3.search]
+exploration_exponent = 0.3
+exploration = 1.5670
+root_exploration = 4.0045
+
+[variants.power4.search]
+exploration_exponent = 0.4
+exploration = 1.1876
+root_exploration = 2.1460
+
+[variants.power6.search]
+exploration_exponent = 0.6
+exploration = 0.6821
+root_exploration = 0.6163
+
+[variants.power7.search]
+exploration_exponent = 0.7
+exploration = 0.5169
+root_exploration = 0.3303

@@ -1,0 +1,66 @@
+device = "cuda"
+seed = 1055983655245405529
+git_revision = "938026ae810b3a0cb017fdd4f046566514f430c4"
+kind = "data_refresh"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.25-3-refresh-after-head-simplification"
+
+[effects]
+training = true
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[benchmark.training]
+control_seconds = 0.00007996404455058225
+treatment_seconds = 0.00007950601536761593
+ratio = 0.994323446872504
+ci95 = [
+    0.9874767809046114,
+    1.0012175841691227,
+]
+
+[benchmark.inference]
+control_seconds = 0.0013877265695216908
+treatment_seconds = 0.00138887683759733
+ratio = 1.0008287985524393
+ci95 = [
+    1.0006504319179603,
+    1.0010071969808951,
+]
+
+[treatment]
+train_positions = 934882
+positions_seen = 18697640
+optimizer_steps = 146100
+generation_seconds = 2106.062462718
+training_seconds = 1551.112972706
+budget_seconds = 3659.011250561
+test_policy_loss = 1.8555329506425748
+test_wdl_loss = 0.5572508733329
+test_loss = 2.4127838239754746
+
+[comparison]
+verdict = "failed"
+pairs = 214
+nElo = -52.33782554763056
+ci95 = [
+    -86.14421664849341,
+    -18.387331948406686,
+]
+wdl = [
+    119,
+    138,
+    171,
+]
+counts = [
+    30,
+    56,
+    77,
+    38,
+    13,
+]
+candidate_visits = [
+    600,
+    1000,
+]

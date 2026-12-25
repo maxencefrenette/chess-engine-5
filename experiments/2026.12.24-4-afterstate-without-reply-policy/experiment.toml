@@ -1,0 +1,4 @@
+kind = "ablation"
+
+[treatment.training]
+reply_weight = 0.0

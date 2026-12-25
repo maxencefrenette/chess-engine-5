@@ -1,0 +1,17 @@
+kind = "ablation"
+screening = { mode = "gauntlet", pairs = 300 }
+
+[treatment.search]
+root_mobility_weight = 0.0
+
+[variants.low.search]
+root_exploration = 1.15
+
+[variants.middle.search]
+root_exploration = 1.4
+
+[variants.high.search]
+root_exploration = 1.65
+
+[variants.tied.search]
+root_exploration = 0.9

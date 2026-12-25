@@ -16,14 +16,13 @@ head_width = 8
 
 [training]
 evaluation_source = "deep"
-num_positions = 908000
+num_positions = 940702
 batch_size = 128
 square_policy_weight = 0.08
-reply_hidden = 128
-reply_weight = 0.15
+afterstate_hidden = 128
 afterstate_weight = 0.35
 root_wdl_fraction = 0.5
-value_loss_weight = 0.6
+value_loss_weight = 0.25
 
 # Sources are interleaved during training. Only evaluation_source supplies held-out loss.
 # Select whole games until each proportion of num_positions is reached, including the final game.

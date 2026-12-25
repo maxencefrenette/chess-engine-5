@@ -150,7 +150,6 @@ mod tests {
             root_move: RootMove::Visits {},
             exploration,
             root_exploration: exploration,
-            root_mobility_weight: 0.,
             first_play: FirstPlay::Zero {},
             pending_value: PendingValue::Loss { amount: 1.0 },
             policy_temperature: 1.0,

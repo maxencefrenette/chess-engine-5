@@ -1,0 +1,17 @@
+kind = "improvement"
+screening = { mode = "gauntlet", pairs = 320, require_gain = true }
+
+[variants.policy.training]
+value_loss_weight = 0.4
+
+[variants.balanced.training]
+value_loss_weight = 0.85
+
+[variants.value.training]
+value_loss_weight = 1.2
+
+[variants.quarter.training]
+value_loss_weight = 0.25
+
+[variants.light.training]
+value_loss_weight = 0.15

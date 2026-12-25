@@ -1,0 +1,22 @@
+kind = "improvement"
+screening = { mode = "gauntlet", pairs = 300, require_gain = true }
+
+[variants.strict.search.root_move]
+uncertainty = 0.5
+min_visit_fraction = 0.35
+blend = 0.85
+
+[variants.wide.search.root_move]
+uncertainty = 1.75
+min_visit_fraction = 0.05
+blend = 0.85
+
+[variants.three.search.root_move]
+depth = 3
+blend = 0.55
+min_visit_fraction = 0.25
+
+[variants.four.search.root_move]
+depth = 4
+blend = 0.7
+min_visit_fraction = 0.25

@@ -1,0 +1,4 @@
+kind = "ablation"
+
+[treatment.training]
+afterstate_attention = false

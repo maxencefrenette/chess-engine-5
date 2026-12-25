@@ -1,0 +1,77 @@
+device = "cuda"
+seed = 8381108638615296769
+git_revision = "938026ae810b3a0cb017fdd4f046566514f430c4"
+kind = "ablation"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.24-4-afterstate-without-reply-policy"
+
+[effects]
+training = true
+inference = false
+changes_loss = false
+training_speed = true
+inference_speed = false
+
+[benchmark.training]
+control_seconds = 0.00008969952001039977
+treatment_seconds = 0.00008359585362257248
+ratio = 0.9317473370344603
+ci95 = [
+    0.9169870310628775,
+    0.9467452326610706,
+]
+
+[benchmark.inference]
+control_seconds = 0.0013876052235817574
+treatment_seconds = 0.001388284046718576
+ratio = 1.0004891936907143
+ci95 = [
+    1.0003760860478965,
+    1.0006023141220612,
+]
+
+[control]
+train_positions = 908273
+positions_seen = 18165460
+optimizer_steps = 141940
+generation_seconds = 1988.27907027
+training_seconds = 1625.574356217
+budget_seconds = 3615.568901651
+test_policy_loss = 1.825491699521507
+test_wdl_loss = 0.591477964194003
+test_loss = 2.41696966371551
+
+[treatment]
+train_positions = 933402
+positions_seen = 18668040
+optimizer_steps = 145860
+generation_seconds = 2043.132405193
+training_seconds = 1568.961307384
+budget_seconds = 3613.802457363
+test_policy_loss = 1.824677119589423
+test_wdl_loss = 0.5895571212708426
+test_loss = 2.4142342408602655
+
+[comparison]
+verdict = "passed"
+pairs = 320
+nElo = 27.41261096231088
+ci95 = [
+    -0.21776363938130724,
+    54.839416899489606,
+]
+wdl = [
+    241,
+    201,
+    198,
+]
+counts = [
+    24,
+    66,
+    111,
+    81,
+    38,
+]
+candidate_visits = [
+    600,
+    1000,
+]

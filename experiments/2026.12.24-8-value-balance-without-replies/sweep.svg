@@ -1,0 +1,81 @@
+<svg width="720" height="420" viewBox="0 0 720 420" xmlns="http://www.w3.org/2000/svg">
+<rect x="0" y="0" width="720" height="420" opacity="1" fill="#FFFFFF" stroke="none"/>
+<text x="360" y="29" dy="0.76em" text-anchor="middle" font-family="serif" font-size="16.129032258064516" opacity="1" fill="#000000">
+nElo vs training.value_loss_weight
+</text>
+<text x="24" y="199" dy="0.76em" text-anchor="middle" font-family="serif" font-size="13.709677419354838" opacity="1" fill="#000000" transform="rotate(270, 24, 199)">
+nElo (95% CI, match + training)
+</text>
+<text x="396" y="396" dy="-0.5ex" text-anchor="middle" font-family="serif" font-size="13.709677419354838" opacity="1" fill="#000000">
+training.value_loss_weight
+</text>
+<polyline fill="none" opacity="1" stroke="#000000" stroke-width="1" points="95,50 95,347 "/>
+<text x="86" y="309" dy="0.5ex" text-anchor="end" font-family="serif" font-size="12.096774193548388" opacity="1" fill="#000000">
+-150.0
+</text>
+<polyline fill="none" opacity="1" stroke="#000000" stroke-width="1" points="90,309 95,309 "/>
+<text x="86" y="266" dy="0.5ex" text-anchor="end" font-family="serif" font-size="12.096774193548388" opacity="1" fill="#000000">
+-100.0
+</text>
+<polyline fill="none" opacity="1" stroke="#000000" stroke-width="1" points="90,266 95,266 "/>
+<text x="86" y="222" dy="0.5ex" text-anchor="end" font-family="serif" font-size="12.096774193548388" opacity="1" fill="#000000">
+-50.0
+</text>
+<polyline fill="none" opacity="1" stroke="#000000" stroke-width="1" points="90,222 95,222 "/>
+<text x="86" y="178" dy="0.5ex" text-anchor="end" font-family="serif" font-size="12.096774193548388" opacity="1" fill="#000000">
+0.0
+</text>
+<polyline fill="none" opacity="1" stroke="#000000" stroke-width="1" points="90,178 95,178 "/>
+<text x="86" y="134" dy="0.5ex" text-anchor="end" font-family="serif" font-size="12.096774193548388" opacity="1" fill="#000000">
+50.0
+</text>
+<polyline fill="none" opacity="1" stroke="#000000" stroke-width="1" points="90,134 95,134 "/>
+<text x="86" y="90" dy="0.5ex" text-anchor="end" font-family="serif" font-size="12.096774193548388" opacity="1" fill="#000000">
+100.0
+</text>
+<polyline fill="none" opacity="1" stroke="#000000" stroke-width="1" points="90,90 95,90 "/>
+<polyline fill="none" opacity="1" stroke="#000000" stroke-width="1" points="96,348 695,348 "/>
+<polyline fill="none" opacity="1" stroke="#000000" stroke-width="1" points="123,347 123,343 "/>
+<text x="123" y="355" dy="0.76em" text-anchor="middle" font-family="serif" font-size="12.096774193548388" opacity="1" fill="#000000">
+0.15
+</text>
+<polyline fill="none" opacity="1" stroke="#000000" stroke-width="1" points="175,347 175,343 "/>
+<text x="175" y="355" dy="0.76em" text-anchor="middle" font-family="serif" font-size="12.096774193548388" opacity="1" fill="#000000">
+0.25
+</text>
+<polyline fill="none" opacity="1" stroke="#000000" stroke-width="1" points="252,347 252,343 "/>
+<text x="252" y="355" dy="0.76em" text-anchor="middle" font-family="serif" font-size="12.096774193548388" opacity="1" fill="#000000">
+0.4
+</text>
+<polyline fill="none" opacity="1" stroke="#000000" stroke-width="1" points="486,347 486,343 "/>
+<text x="486" y="355" dy="0.76em" text-anchor="middle" font-family="serif" font-size="12.096774193548388" opacity="1" fill="#000000">
+0.85
+</text>
+<polyline fill="none" opacity="1" stroke="#000000" stroke-width="1" points="667,347 667,343 "/>
+<text x="667" y="355" dy="0.76em" text-anchor="middle" font-family="serif" font-size="12.096774193548388" opacity="1" fill="#000000">
+1.2
+</text>
+<polyline fill="none" opacity="0.4" stroke="#000000" stroke-width="1" points="96,178 695,178 "/>
+<polyline fill="none" opacity="1" stroke="#6A00A8" stroke-width="1" points="123,104 175,101 252,110 486,265 667,297 "/>
+<line opacity="1" stroke="#6A00A8" stroke-width="1" x1="118" y1="142" x2="128" y2="142"/>
+<line opacity="1" stroke="#6A00A8" stroke-width="1" x1="118" y1="67" x2="128" y2="67"/>
+<line opacity="1" stroke="#6A00A8" stroke-width="1" x1="123" y1="142" x2="123" y2="67"/>
+<circle cx="123" cy="104" r="5" opacity="1" fill="#6A00A8" stroke="none" stroke-width="1"/>
+<line opacity="1" stroke="#6A00A8" stroke-width="1" x1="170" y1="139" x2="180" y2="139"/>
+<line opacity="1" stroke="#6A00A8" stroke-width="1" x1="170" y1="64" x2="180" y2="64"/>
+<line opacity="1" stroke="#6A00A8" stroke-width="1" x1="175" y1="139" x2="175" y2="64"/>
+<circle cx="175" cy="101" r="5" opacity="1" fill="#6A00A8" stroke="none" stroke-width="1"/>
+<line opacity="1" stroke="#6A00A8" stroke-width="1" x1="247" y1="148" x2="257" y2="148"/>
+<line opacity="1" stroke="#6A00A8" stroke-width="1" x1="247" y1="73" x2="257" y2="73"/>
+<line opacity="1" stroke="#6A00A8" stroke-width="1" x1="252" y1="148" x2="252" y2="73"/>
+<circle cx="252" cy="110" r="5" opacity="1" fill="#6A00A8" stroke="none" stroke-width="1"/>
+<line opacity="1" stroke="#6A00A8" stroke-width="1" x1="481" y1="302" x2="491" y2="302"/>
+<line opacity="1" stroke="#6A00A8" stroke-width="1" x1="481" y1="227" x2="491" y2="227"/>
+<line opacity="1" stroke="#6A00A8" stroke-width="1" x1="486" y1="302" x2="486" y2="227"/>
+<circle cx="486" cy="265" r="5" opacity="1" fill="#6A00A8" stroke="none" stroke-width="1"/>
+<line opacity="1" stroke="#6A00A8" stroke-width="1" x1="662" y1="334" x2="672" y2="334"/>
+<line opacity="1" stroke="#6A00A8" stroke-width="1" x1="662" y1="259" x2="672" y2="259"/>
+<line opacity="1" stroke="#6A00A8" stroke-width="1" x1="667" y1="334" x2="667" y2="259"/>
+<circle cx="667" cy="297" r="5" opacity="1" fill="#6A00A8" stroke="none" stroke-width="1"/>
+<rect x="96" y="50" width="599" height="297" opacity="1" fill="none" stroke="#000000"/>
+</svg>

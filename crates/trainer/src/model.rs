@@ -4,14 +4,14 @@ use candle_core::{DType, Device, Tensor, Var};
 use candle_nn::{Linear, Module, VarBuilder, VarMap, ops::log_softmax};
 use chess_network::Net;
 
-use crate::{batch::Batch, config::TrainingConfig, reply};
+use crate::{afterstate, batch::Batch, config::TrainingConfig};
 
 pub struct TrainingModel {
     net: Net,
     parameters: VarMap,
     auxiliary: VarMap,
     square_head: Option<Linear>,
-    reply_head: Option<reply::Head>,
+    afterstate_head: Option<afterstate::Head>,
 }
 
 pub struct Losses {
@@ -37,13 +37,12 @@ impl TrainingModel {
         )?;
         let auxiliary = VarMap::new();
         let builder = VarBuilder::from_varmap(&auxiliary, DType::F32, device);
-        let reply_head = (config.reply_weight > 0. || config.afterstate_weight > 0.)
+        let afterstate_head = (config.afterstate_weight > 0.)
             .then(|| {
-                reply::Head::new(
-                    builder.pp("reply"),
+                afterstate::Head::new(
+                    builder.pp("afterstate"),
                     model.width,
-                    config.reply_hidden.get(),
-                    config.afterstate_weight > 0.,
+                    config.afterstate_hidden.get(),
                 )
             })
             .transpose()?;
@@ -56,7 +55,7 @@ impl TrainingModel {
             parameters,
             auxiliary,
             square_head,
-            reply_head,
+            afterstate_head,
         })
     }
 
@@ -97,12 +96,8 @@ impl TrainingModel {
             let loss = (&log_probs * targets)?.sum(1)?.mean_all()?.neg()?;
             objective = (objective + (loss * config.square_policy_weight)?)?;
         }
-        if let (Some(head), Some(target)) = (&self.reply_head, &batch.reply) {
-            let (reply, value) = head.losses(&encoded, target)?;
-            objective = (objective + (reply * config.reply_weight)?)?;
-            if let Some(v) = value {
-                objective = (objective + (v * config.afterstate_weight)?)?;
-            }
+        if let (Some(head), Some(target)) = (&self.afterstate_head, &batch.afterstate) {
+            objective = (objective + (head.loss(&encoded, target)? * config.afterstate_weight)?)?;
         }
 
         Ok(Losses {

@@ -1,0 +1,22 @@
+kind = "improvement"
+screening = { mode = "gauntlet", pairs = 250, require_gain = true }
+
+[variants.sharp.search]
+policy_temperature = 1.7
+exploration = 1.15
+first_play.reduction = 0.10
+
+[variants.soft.search]
+policy_temperature = 2.35
+exploration = 0.9
+first_play.reduction = 0.20
+
+[variants.optimistic.search]
+policy_temperature = 1.85
+exploration = 0.85
+first_play.reduction = 0.075
+
+[variants.cautious.search]
+policy_temperature = 2.1
+exploration = 1.2
+first_play.reduction = 0.25

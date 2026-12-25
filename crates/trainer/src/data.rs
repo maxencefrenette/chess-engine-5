@@ -15,7 +15,7 @@ use chess_network::perspective;
 pub struct Row {
     pub(crate) board: chess_encoding::Board,
     pub(crate) moves: Vec<(u16, u16)>,
-    pub(crate) reply: Option<crate::reply::Reply>,
+    pub(crate) afterstate: Option<crate::afterstate::Afterstate>,
     pub(crate) total_visits: f32,
     pub value: [f32; 3],
 }
@@ -126,8 +126,8 @@ pub(crate) fn load(
         .sum::<u128>() as f64
         / 1e9;
     let started = std::time::Instant::now();
-    let replies = if config.reply_weight > 0. || config.afterstate_weight > 0. {
-        crate::reply::targets(&train)
+    let afterstates = if config.afterstate_weight > 0. {
+        crate::afterstate::targets(&train)
     } else {
         (0..train.len()).map(|_| None).collect()
     };
@@ -136,8 +136,8 @@ pub(crate) fn load(
         target_seconds,
         train: train
             .into_iter()
-            .zip(replies)
-            .map(|(row, reply)| encode_row(row, root_fraction, reply))
+            .zip(afterstates)
+            .map(|(row, afterstate)| encode_row(row, root_fraction, afterstate))
             .collect(),
         test: test
             .into_iter()
@@ -149,7 +149,11 @@ pub(crate) fn load(
     })
 }
 
-fn encode_row(row: chess_data::Row, root_fraction: f32, reply: Option<crate::reply::Reply>) -> Row {
+fn encode_row(
+    row: chess_data::Row,
+    root_fraction: f32,
+    afterstate: Option<crate::afterstate::Afterstate>,
+) -> Row {
     let root = row.position.root_wdl();
     let mut outcome = [0.; 3];
     outcome[(row.value + 1) as usize] = 1.;
@@ -163,7 +167,7 @@ fn encode_row(row: chess_data::Row, root_fraction: f32, reply: Option<crate::rep
     }
     Row {
         board,
-        reply,
+        afterstate,
         total_visits: moves.iter().map(|&(_, visits)| f32::from(visits)).sum(),
         moves,
         value: std::array::from_fn(|i| (1. - root_fraction) * outcome[i] + root_fraction * root[i]),
@@ -230,7 +234,7 @@ mod tests {
         chess_data::write_shard(dir.path(), 0, games, 1_000_000_000)?;
         let shards = discover_shards(dir.path())?;
         let mut config = crate::Recipe::from_repo_file("model.toml")?.training;
-        config.reply_weight = 1.;
+        config.afterstate_weight = 1.;
         for (target, games) in [(1, 1), (4, 1), (5, 2), (36, 9)] {
             let data = load(&shards, &config, 42, target, true)?;
             assert_eq!(data.test.len(), 4);
@@ -238,7 +242,7 @@ mod tests {
             assert_eq!(data.train.len(), 4 * games);
             assert_eq!(data.estimated_generation_seconds, (4 * games) as f64);
             assert_eq!(
-                data.train.iter().filter(|r| r.reply.is_some()).count(),
+                data.train.iter().filter(|r| r.afterstate.is_some()).count(),
                 3 * games
             );
         }
@@ -284,7 +288,7 @@ mod tests {
             42,
         )?;
         let mut config = crate::Recipe::from_repo_file("model.toml")?.training;
-        config.reply_weight = 0.;
+        config.afterstate_weight = 0.;
         let outcome = [0., 1., 0.];
         let shards = discover_shards(dir.path())?;
         for (fraction, target) in [

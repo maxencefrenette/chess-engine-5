@@ -1,0 +1,37 @@
+kind = "improvement"
+screening = { mode = "gauntlet", pairs = 240, require_gain = true }
+
+[variants.focused.search]
+policy_temperature = 2.6
+exploration = 0.78
+first_play.reduction = 0.23
+
+[variants.wider.search]
+policy_temperature = 2.6
+exploration = 1.05
+root_exploration = 1.35
+first_play.reduction = 0.18
+
+[variants.sharper.search]
+policy_temperature = 2.05
+exploration = 1.1
+root_exploration = 1.3
+first_play.reduction = 0.22
+
+[variants.deeper.search]
+policy_temperature = 2.1
+exploration = 0.75
+root_exploration = 1.05
+first_play.reduction = 0.16
+
+[variants.narrow.search]
+policy_temperature = 2.0
+exploration = 0.65
+root_exploration = 1.05
+first_play.reduction = 0.13
+
+[variants.moderate.search]
+policy_temperature = 2.25
+exploration = 0.82
+root_exploration = 1.15
+first_play.reduction = 0.16

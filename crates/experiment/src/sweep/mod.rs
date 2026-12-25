@@ -482,7 +482,17 @@ mod tests {
         assert_eq!(next["variants"].as_table().unwrap().len(), 3);
         assert_eq!(next["variants"]["low"], first["variants"]["low"]);
         assert_eq!(fs::metadata(&prior)?.modified()?, timestamp);
-        assert!(fs::read_to_string(dir.join("sweep.svg"))?.contains("search.exploration"));
+        // At four visits every pair can tie, leaving no finite interval to plot.
+        let chart = dir.join("sweep.svg");
+        let estimable = next["variants"]
+            .as_table()
+            .unwrap()
+            .values()
+            .all(|v| v["comparison"].get("ci95").is_some());
+        assert_eq!(chart.exists(), estimable);
+        if estimable {
+            assert!(fs::read_to_string(chart)?.contains("search.exploration"));
+        }
         crate::existing(dir, &root, Action::Confirm("high"))?;
         let confirmed = summary()?;
         assert_eq!(confirmed["selected"].as_str(), Some("high"));

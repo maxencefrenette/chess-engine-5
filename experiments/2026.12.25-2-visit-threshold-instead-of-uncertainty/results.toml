@@ -1,0 +1,125 @@
+git_revision = "938026ae810b3a0cb017fdd4f046566514f430c4"
+screening_seed = 3100454122985289207
+kind = "ablation"
+
+[screening]
+mode = "gauntlet"
+pairs = 250
+require_gain = false
+
+[variants.quarter]
+device = "cuda"
+seed = 3100454122985289207
+git_revision = "938026ae810b3a0cb017fdd4f046566514f430c4"
+kind = "ablation"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.25-2-visit-threshold-instead-of-uncertainty/variants/quarter"
+
+[variants.quarter.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants.quarter.comparison]
+verdict = "fixed"
+pairs = 250
+nElo = -49.08802957548088
+ci95 = [
+    -79.60263214308392,
+    -18.573427007877832,
+]
+wdl = [
+    124,
+    201,
+    175,
+]
+counts = [
+    24,
+    78,
+    84,
+    53,
+    11,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants.half]
+device = "cuda"
+seed = 3100454122985289207
+git_revision = "938026ae810b3a0cb017fdd4f046566514f430c4"
+kind = "ablation"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.25-2-visit-threshold-instead-of-uncertainty/variants/half"
+
+[variants.half.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants.half.comparison]
+verdict = "fixed"
+pairs = 250
+nElo = -51.60655860606191
+ci95 = [
+    -82.12116117366493,
+    -21.091956038458882,
+]
+wdl = [
+    126,
+    194,
+    180,
+]
+counts = [
+    26,
+    76,
+    85,
+    52,
+    11,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants.three-quarters]
+device = "cuda"
+seed = 3100454122985289207
+git_revision = "938026ae810b3a0cb017fdd4f046566514f430c4"
+kind = "ablation"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.25-2-visit-threshold-instead-of-uncertainty/variants/three-quarters"
+
+[variants.three-quarters.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants.three-quarters.comparison]
+verdict = "fixed"
+pairs = 250
+nElo = -94.94200300744959
+ci95 = [
+    -125.45660557505265,
+    -64.42740043984654,
+]
+wdl = [
+    104,
+    198,
+    198,
+]
+counts = [
+    34,
+    75,
+    98,
+    37,
+    6,
+]
+candidate_visits = [
+    600,
+    1000,
+]

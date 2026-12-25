@@ -1,0 +1,8 @@
+kind = "improvement"
+screening = { mode = "gauntlet", pairs = 180, require_gain = true }
+
+[variants.half.search.pending_value]
+amount = 0.5
+
+[variants.mean.search.pending_value]
+mode = "mean"

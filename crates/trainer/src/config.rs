@@ -20,15 +20,12 @@ pub struct TrainingConfig {
     pub(crate) optimizer: AdamWConfig,
     #[range(min = 0.0)]
     #[effects(training_speed)]
-    pub(crate) reply_weight: f64,
-    #[range(min = 0.0)]
-    #[effects(training_speed)]
     pub(crate) afterstate_weight: f64,
     #[range(min = 0.0)]
     #[effects(training_speed)]
     pub(crate) square_policy_weight: f64,
     #[effects(training_speed)]
-    pub(crate) reply_hidden: NonZeroUsize,
+    pub(crate) afterstate_hidden: NonZeroUsize,
     #[range(min = 0.0, max = 1.0)]
     #[effects(changes_loss)]
     pub(crate) root_wdl_fraction: f64,

@@ -1,9 +1,8 @@
 [search]
 root_move = { mode = "negamax", depth = 2, blend = 0.7, min_visit_fraction = 0.15, uncertainty = 1.0 }
-exploration = 1.0
-root_exploration = 1.5
-root_mobility_weight = 1.0
+exploration = 0.65
+root_exploration = 1.05
 reuse_subtree = true
-first_play = { mode = "parent", reduction = 0.15 }
+first_play = { mode = "parent", reduction = 0.13 }
 pending_value = { mode = "loss", amount = 1.0 }
 policy_temperature = 2.0

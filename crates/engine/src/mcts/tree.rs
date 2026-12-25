@@ -118,12 +118,7 @@ impl Tree {
         settings: &SearchSettings,
     ) -> Option<usize> {
         let exploration = if parent == 0 {
-            if settings.root_mobility_weight == 0. {
-                settings.root_exploration
-            } else {
-                let mobility = (children.len() as f32 / 32.).sqrt().clamp(0.5, 1.5);
-                settings.root_exploration * (1. + settings.root_mobility_weight * (mobility - 1.))
-            }
+            settings.root_exploration
         } else {
             settings.exploration
         };
@@ -264,9 +259,6 @@ mod tests {
 
         settings.root_exploration = 0.75;
         assert_eq!(tree.select(0, 2..4, &settings), Some(3));
-        settings.root_mobility_weight = 1.;
-        assert_eq!(tree.select(0, 2..4, &settings), Some(2));
-        assert_eq!(tree.select(1, 2..4, &settings), Some(3));
     }
 
     #[test]

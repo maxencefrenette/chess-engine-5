@@ -23,7 +23,7 @@ pub struct Batch {
     pub policy: Tensor,
     pub square_policy: Option<Tensor>,
     pub value: Tensor,
-    pub reply: Option<crate::reply::Targets>,
+    pub afterstate: Option<crate::afterstate::Targets>,
     pub uniform_loss: f64,
 }
 
@@ -72,7 +72,10 @@ impl Batch {
             square_policy: None,
             policy: Tensor::from_vec(policy, shape, device)?,
             value: Tensor::from_vec(value, (size, 3), device)?,
-            reply: crate::reply::Targets::batch(rows.map(|row| row.reply.as_ref()), device)?,
+            afterstate: crate::afterstate::Targets::batch(
+                rows.map(|row| row.afterstate.as_ref()),
+                device,
+            )?,
             uniform_loss,
         })
     }
@@ -96,7 +99,7 @@ mod tests {
             ],
             total_visits: 4.,
             value: [0., 1., 0.],
-            reply: None,
+            afterstate: None,
         };
         let mut expected = vec![[0., 0.]; 64];
         expected[48][0] = 0.75;

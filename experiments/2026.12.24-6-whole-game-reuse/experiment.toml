@@ -1,0 +1,14 @@
+kind = "improvement"
+screening = { mode = "loss", require_gain = false }
+
+[variants.ten.training.sources]
+shallow.epochs = 10.0
+deep.epochs = 10.0
+
+[variants.fourteen.training.sources]
+shallow.epochs = 14.0
+deep.epochs = 14.0
+
+[variants.twenty-six.training.sources]
+shallow.epochs = 26.0
+deep.epochs = 26.0

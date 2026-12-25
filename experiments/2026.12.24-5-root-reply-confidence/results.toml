@@ -1,0 +1,204 @@
+git_revision = "938026ae810b3a0cb017fdd4f046566514f430c4"
+screening_seed = 6751040887037969086
+kind = "improvement"
+selected = "wide"
+
+[screening]
+mode = "gauntlet"
+pairs = 300
+require_gain = true
+
+[variants.strict]
+device = "cuda"
+seed = 6751040887037969086
+git_revision = "938026ae810b3a0cb017fdd4f046566514f430c4"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.24-5-root-reply-confidence/variants/strict"
+
+[variants.strict.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants.strict.comparison]
+verdict = "fixed"
+pairs = 300
+nElo = -7.998363448445378
+ci95 = [
+    -35.84493913693339,
+    19.84821224004263,
+]
+wdl = [
+    182,
+    227,
+    191,
+]
+counts = [
+    15,
+    66,
+    153,
+    45,
+    21,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants.wide]
+device = "cuda"
+seed = 6751040887037969086
+git_revision = "938026ae810b3a0cb017fdd4f046566514f430c4"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.24-5-root-reply-confidence/variants/wide"
+
+[variants.wide.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants.wide.comparison]
+verdict = "fixed"
+pairs = 300
+nElo = 22.497479715448144
+ci95 = [
+    -5.3490959730398675,
+    50.34405540393609,
+]
+wdl = [
+    193,
+    236,
+    171,
+]
+counts = [
+    7,
+    51,
+    169,
+    59,
+    14,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants.three]
+device = "cuda"
+seed = 6751040887037969086
+git_revision = "938026ae810b3a0cb017fdd4f046566514f430c4"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.24-5-root-reply-confidence/variants/three"
+
+[variants.three.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants.three.comparison]
+verdict = "fixed"
+pairs = 300
+nElo = 0.0
+ci95 = [
+    -27.846575688487977,
+    27.846575688488034,
+]
+wdl = [
+    182,
+    236,
+    182,
+]
+counts = [
+    16,
+    66,
+    136,
+    66,
+    16,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants.four]
+device = "cuda"
+seed = 6751040887037969086
+git_revision = "938026ae810b3a0cb017fdd4f046566514f430c4"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.24-5-root-reply-confidence/variants/four"
+
+[variants.four.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants.four.comparison]
+verdict = "fixed"
+pairs = 300
+nElo = 5.613553786845293
+ci95 = [
+    -22.233021901642715,
+    33.46012947533325,
+]
+wdl = [
+    199,
+    209,
+    192,
+]
+counts = [
+    21,
+    66,
+    122,
+    67,
+    24,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[confirmation]
+device = "cuda"
+seed = 1196905158933858426
+git_revision = "938026ae810b3a0cb017fdd4f046566514f430c4"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.24-5-root-reply-confidence/confirmation"
+
+[confirmation.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[confirmation.comparison]
+verdict = "failed"
+pairs = 3538
+nElo = 6.271259770000567
+ci95 = [
+    -3.2257491483894105,
+    16.77304435537376,
+]
+wdl = [
+    2156,
+    2813,
+    2107,
+]
+counts = [
+    144,
+    595,
+    2025,
+    616,
+    158,
+]
+candidate_visits = [
+    600,
+    1000,
+]

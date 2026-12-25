@@ -1,0 +1,164 @@
+git_revision = "938026ae810b3a0cb017fdd4f046566514f430c4"
+screening_seed = 4057441766350452534
+kind = "improvement"
+
+[screening]
+mode = "gauntlet"
+pairs = 250
+require_gain = true
+
+[variants.power3]
+device = "cuda"
+seed = 4057441766350452534
+git_revision = "938026ae810b3a0cb017fdd4f046566514f430c4"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.24-7-exploration-growth/variants/power3"
+
+[variants.power3.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants.power3.comparison]
+verdict = "fixed"
+pairs = 250
+nElo = -18.173166587673833
+ci95 = [
+    -48.68776915527685,
+    12.341435979929177,
+]
+wdl = [
+    144,
+    192,
+    164,
+]
+counts = [
+    24,
+    66,
+    85,
+    56,
+    19,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants.power4]
+device = "cuda"
+seed = 4057441766350452534
+git_revision = "938026ae810b3a0cb017fdd4f046566514f430c4"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.24-7-exploration-growth/variants/power4"
+
+[variants.power4.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants.power4.comparison]
+verdict = "fixed"
+pairs = 250
+nElo = 1.8571743843101358
+ci95 = [
+    -28.657428183292904,
+    32.37177695191313,
+]
+wdl = [
+    153,
+    196,
+    151,
+]
+counts = [
+    22,
+    52,
+    99,
+    56,
+    21,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants.power6]
+device = "cuda"
+seed = 4057441766350452534
+git_revision = "938026ae810b3a0cb017fdd4f046566514f430c4"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.24-7-exploration-growth/variants/power6"
+
+[variants.power6.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants.power6.comparison]
+verdict = "fixed"
+pairs = 250
+nElo = -8.385341808028686
+ci95 = [
+    -38.89994437563171,
+    22.129260759574336,
+]
+wdl = [
+    138,
+    216,
+    146,
+]
+counts = [
+    17,
+    54,
+    108,
+    62,
+    9,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants.power7]
+device = "cuda"
+seed = 4057441766350452534
+git_revision = "938026ae810b3a0cb017fdd4f046566514f430c4"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.24-7-exploration-growth/variants/power7"
+
+[variants.power7.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants.power7.comparison]
+verdict = "fixed"
+pairs = 250
+nElo = -28.88617652360313
+ci95 = [
+    -59.40077909120616,
+    1.628426043999902,
+]
+wdl = [
+    139,
+    192,
+    169,
+]
+counts = [
+    22,
+    66,
+    97,
+    50,
+    15,
+]
+candidate_visits = [
+    600,
+    1000,
+]
