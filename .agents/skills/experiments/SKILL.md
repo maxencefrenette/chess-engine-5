@@ -11,7 +11,7 @@ Use `experiment` for promotion tests and sweeps. Choose the kind before running.
 
 * `improvement` is the default choice and requires a gainer.
 * `ablation` allows non-regression when removing significant complexity.
-* `data_refresh` regenerates self-play with the incumbent and keeps the recipe unchanged.
+* `data_refresh` uses the incumbent to generate fresh self-play. Train the control on existing data and the candidate on fresh data with the same recipe and seed. Use the [−5, +10] nElo refresh SPRT.
 
 Freeze the candidate before drawing a fresh seed independent of screening. Resume interrupted runs. Never retry a failed comparison with another seed. Review `results.toml` before using `experiment promote`.
 

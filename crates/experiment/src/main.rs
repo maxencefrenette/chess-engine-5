@@ -38,7 +38,7 @@ enum Cli {
     /// treatment.training, treatment.inference, treatment.search or treatment.datagen.
     /// Change visits under treatment.datagen.sources.NAME and epochs or proportions
     /// under treatment.training.sources.NAME. A zero proportion drops that source.
-    /// For a refresh use only kind = "data_refresh".
+    /// For a matched-seed comparison of existing and fresh data use only kind = "data_refresh".
     ///
     /// To screen named variants add screening = { mode = "loss" } or
     /// screening = { mode = "gauntlet", pairs = 250 } above the tables.
@@ -317,20 +317,17 @@ impl Results {
             }
             return Ok((incumbent.clone(), candidate, seconds));
         }
-        let mut baseline = incumbent.clone();
-        if self.kind != ExperimentKind::DataRefresh {
-            if plan.fresh {
-                self.generate(
-                    shared.join("control-data"),
-                    &mut plan.datagen[0],
-                    incumbent,
-                    &mut plan.control,
-                )?;
-                allocation::fit(&mut plan.control, seconds)?;
-            }
-            baseline = shared.join("control");
-            seconds = self.train(folder, "control", &mut plan.control, baseline.clone())?;
+        if plan.fresh && self.kind != ExperimentKind::DataRefresh {
+            self.generate(
+                shared.join("control-data"),
+                &mut plan.datagen[0],
+                incumbent,
+                &mut plan.control,
+            )?;
+            allocation::fit(&mut plan.control, seconds)?;
         }
+        let baseline = shared.join("control");
+        seconds = self.train(folder, "control", &mut plan.control, baseline.clone())?;
         if plan.fresh {
             self.generate(pool, &mut plan.datagen[1], incumbent, &mut plan.candidate)?;
         }
@@ -589,6 +586,67 @@ fn test_snapshot(plan: &str) -> Result<Snapshot> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    pub(super) fn metrics(test_loss: f64) -> TrainingResult {
+        TrainingResult {
+            train_positions: 100,
+            positions_seen: 200,
+            optimizer_steps: 2,
+            generation_seconds: 1000.,
+            training_seconds: 2600.,
+            budget_seconds: 3600.,
+            test_policy_loss: 1.,
+            test_wdl_loss: test_loss - 1.,
+            test_loss,
+        }
+    }
+
+    #[test]
+    fn refresh_matches_the_existing_data_control_against_the_new_pool() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        let mut plan = Experiment::resolve(&test_snapshot("kind='data_refresh'")?)?;
+        let original = plan.control.training.sources.clone();
+        let run = RunArgs {
+            seed: 42,
+            device: chess_config::DeviceConfig::Cpu,
+        };
+        let mut results = Results::new(run, root.to_owned(), &plan);
+        // Resume from cached checkpoints and generated data without running the GPU stages.
+        results.benchmark = Some(Benchmarks {
+            training: benchmark::summarize([[1., 1.]; 31])?,
+            inference: benchmark::summarize([[1., 1.]; 31])?,
+        });
+        for arm in ["control", "treatment"] {
+            fs::create_dir(root.join(arm))?;
+            fs::write(
+                root.join(arm).join("training-result.toml"),
+                toml::to_string(&metrics(3.))?,
+            )?;
+        }
+        let pool = root.join("treatment-data");
+        fs::create_dir(&pool)?;
+        let mut paths = chess_config::Sources::new();
+        for name in original.keys() {
+            let dir = pool.join(name);
+            fs::create_dir(&dir)?;
+            fs::write(
+                dir.join("manifest.json"),
+                r#"{"positions":100,"generation_seconds":10.0}"#,
+            )?;
+            paths.insert(name.clone(), dir);
+        }
+        fs::write(pool.join("datasets.json"), serde_json::to_vec(&paths)?)?;
+        let (control, candidate, _) = results.prepare(root, &mut plan, root, pool)?;
+        assert_eq!(control, root.join("control"));
+        assert_eq!(candidate, root.join("treatment"));
+        assert!(results.control.is_some() && results.treatment.is_some());
+        assert!(plan.control.training.sources == original);
+        for (name, path) in paths {
+            assert_eq!(plan.candidate.training.sources[&name].dataset, path);
+        }
+        Ok(())
+    }
 
     #[test]
     fn experiment_records_runtime_separately_from_the_recipe() -> Result<()> {

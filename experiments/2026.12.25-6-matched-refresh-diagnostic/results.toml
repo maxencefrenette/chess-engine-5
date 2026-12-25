@@ -1,0 +1,70 @@
+mean_nElo = -2.725507
+ci95 = [-44.285033, 38.834020]
+seed_stddev_nElo = 16.729961
+interval = "two-sided Student t across three seed estimates, df=2"
+
+[[runs]]
+training_seed = 3283465519671450586
+opening_seed = 755647883017124220
+wdl = [655, 596, 749]
+pentanomial = [128, 229, 350, 195, 98]
+nElo = -20.106559
+ci95 = [-35.340934, -4.872184]
+[runs.control]
+budget_seconds = 3557.64
+train_games = 6264
+train_positions = 941066
+optimizer_steps = 147060
+estimated_generation_seconds = 2061.536323533
+training_seconds = 1494.296242971
+[runs.refresh]
+budget_seconds = 3630.11
+train_games = 6052
+train_positions = 940873
+optimizer_steps = 147040
+estimated_generation_seconds = 2118.712202523
+training_seconds = 1509.580196522
+
+[[runs]]
+training_seed = 190871513006832244
+opening_seed = 285862203485465356
+wdl = [654, 686, 660]
+pentanomial = [93, 234, 357, 218, 98]
+nElo = -1.336750
+ci95 = [-16.571125, 13.897625]
+[runs.control]
+budget_seconds = 3574.11
+train_games = 6305
+train_positions = 940780
+optimizer_steps = 147020
+estimated_generation_seconds = 2060.653672599
+training_seconds = 1511.637268769
+[runs.refresh]
+budget_seconds = 3651.59
+train_games = 6037
+train_positions = 941043
+optimizer_steps = 147060
+estimated_generation_seconds = 2119.569795534
+training_seconds = 1530.210443075
+
+[[runs]]
+training_seed = 2552470640322229961
+opening_seed = 4222360366082520592
+wdl = [723, 617, 660]
+pentanomial = [101, 212, 346, 205, 136]
+nElo = 13.266790
+ci95 = [-1.967586, 28.501165]
+[runs.control]
+budget_seconds = 3565.8
+train_games = 6214
+train_positions = 940929
+optimizer_steps = 147040
+estimated_generation_seconds = 2060.279790907
+training_seconds = 1503.75939216
+[runs.refresh]
+budget_seconds = 3636.18
+train_games = 6047
+train_positions = 941107
+optimizer_steps = 147060
+estimated_generation_seconds = 2118.939179757
+training_seconds = 1515.379775475

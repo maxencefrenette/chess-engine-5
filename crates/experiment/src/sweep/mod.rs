@@ -436,7 +436,7 @@ pub fn existing(folder: &Path, root: &Path, mut frozen: Frozen, action: Action<'
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_snapshot;
+    use crate::{test_snapshot, tests::metrics};
     const SEARCH: &str = "kind='improvement'\nscreening={mode='gauntlet', pairs=16}\n[variants.low.search]\nexploration=0.7\n[variants.high.search]\nexploration=1.5\n";
     #[test]
     #[ignore = "requires CUDA, opening book and incumbent"]
@@ -561,20 +561,6 @@ mod tests {
         assert!(!accepts(&shared)?);
         assert!(accepts(&shared.replace("true", "false"))?);
         Ok(())
-    }
-
-    fn metrics(test_loss: f64) -> TrainingResult {
-        TrainingResult {
-            train_positions: 100,
-            positions_seen: 200,
-            optimizer_steps: 2,
-            generation_seconds: 1000.,
-            training_seconds: 2600.,
-            budget_seconds: 3600.,
-            test_policy_loss: 1.,
-            test_wdl_loss: test_loss - 1.,
-            test_loss,
-        }
     }
 
     #[test]

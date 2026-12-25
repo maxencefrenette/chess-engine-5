@@ -1,0 +1,22 @@
+kind = "measurement"
+git_revision = "ef080f50166fa8f5f5c556754d19be522f183ce8"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.25-6-matched-refresh-diagnostic"
+pairs_per_seed = 1000
+num_positions = 940702
+epochs = 20
+control_shallow = "/data/chess/chess-engine-5/models/day-2026.12.10.uS8jHV/refresh/data/v4/1796918865468687224-2959155/source-0-400-visits"
+refresh_shallow = "/data/chess/chess-engine-5/models/2026.12.25-3-refresh-after-head-simplification/treatment-data/v4/1798192772947572187-3716500/source-0-400-visits"
+control_deep = "/data/chess/chess-engine-5/models/day-2026.12.10.uS8jHV/refresh/data/v4/1796918865468687224-2959155/source-1-800-visits"
+refresh_deep = "/data/chess/chess-engine-5/models/2026.12.25-3-refresh-after-head-simplification/treatment-data/v4/1798192772947572187-3716500/source-1-800-visits"
+
+[[runs]]
+training_seed = 3283465519671450586
+opening_seed = 755647883017124220
+
+[[runs]]
+training_seed = 190871513006832244
+opening_seed = 285862203485465356
+
+[[runs]]
+training_seed = 2552470640322229961
+opening_seed = 4222360366082520592
