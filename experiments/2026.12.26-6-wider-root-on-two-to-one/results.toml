@@ -1,0 +1,140 @@
+git_revision = "3aca24ca43354637cb2ae271a5d46e040d215734"
+screening_seed = 1105431247031268641
+kind = "improvement"
+selected = "1.7"
+
+[screening]
+mode = "gauntlet"
+pairs = 190
+require_gain = true
+
+[variants."1.7"]
+device = "cuda"
+seed = 1105431247031268641
+git_revision = "3aca24ca43354637cb2ae271a5d46e040d215734"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.26-6-wider-root-on-two-to-one/variants/1.7"
+
+[variants."1.7".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."1.7".comparison]
+verdict = "fixed"
+pairs = 190
+nElo = 19.404729417643864
+ci95 = [
+    -15.620137145277383,
+    54.429595980565054,
+]
+wdl = [
+    140,
+    115,
+    125,
+]
+counts = [
+    12,
+    35,
+    86,
+    40,
+    17,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants."2.0"]
+device = "cuda"
+seed = 1105431247031268641
+git_revision = "3aca24ca43354637cb2ae271a5d46e040d215734"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.26-6-wider-root-on-two-to-one/variants/2.0"
+
+[variants."2.0".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."2.0".comparison]
+verdict = "fixed"
+pairs = 190
+nElo = 17.018575371121095
+ci95 = [
+    -18.006291191800134,
+    52.04344193404232,
+]
+wdl = [
+    127,
+    140,
+    113,
+]
+counts = [
+    15,
+    38,
+    73,
+    46,
+    18,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants."2.4"]
+device = "cuda"
+seed = 1105431247031268641
+git_revision = "3aca24ca43354637cb2ae271a5d46e040d215734"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.26-6-wider-root-on-two-to-one/variants/2.4"
+
+[variants."2.4".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."2.4".comparison]
+verdict = "fixed"
+pairs = 190
+nElo = 4.641560194980293
+ci95 = [
+    -30.383306367940953,
+    39.66642675790149,
+]
+wdl = [
+    128,
+    128,
+    124,
+]
+counts = [
+    19,
+    40,
+    68,
+    44,
+    19,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[confirmation]
+device = "cuda"
+seed = 3440095947154685116
+git_revision = "3aca24ca43354637cb2ae271a5d46e040d215734"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.26-6-wider-root-on-two-to-one/confirmation"
+
+[confirmation.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false

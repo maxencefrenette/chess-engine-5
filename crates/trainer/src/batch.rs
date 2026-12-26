@@ -38,6 +38,12 @@ impl Batch {
         if config.square_policy_weight > 0. {
             batch.square_policy = Some(square_policy_targets(rows, device)?);
         }
+        if config.afterstate_weight > 0. {
+            batch.afterstate = Some(crate::afterstate::Targets::batch(
+                rows.iter().map(|r| &r.afterstate),
+                device,
+            )?);
+        }
         Ok(batch)
     }
 
@@ -55,7 +61,7 @@ impl Batch {
         let mut policy = vec![0f32; size * width];
         let mut value = Vec::with_capacity(size * 3);
         let mut uniform_loss = 0.;
-        for (i, row) in rows.clone().enumerate() {
+        for (i, row) in rows.enumerate() {
             value.extend_from_slice(&row.value);
             uniform_loss += (row.moves.len() as f64).ln();
             for (j, &(_, visits)) in row.moves.iter().enumerate() {
@@ -72,10 +78,7 @@ impl Batch {
             square_policy: None,
             policy: Tensor::from_vec(policy, shape, device)?,
             value: Tensor::from_vec(value, (size, 3), device)?,
-            afterstate: crate::afterstate::Targets::batch(
-                rows.map(|row| row.afterstate.as_ref()),
-                device,
-            )?,
+            afterstate: None,
             uniform_loss,
         })
     }
@@ -99,7 +102,10 @@ mod tests {
             ],
             total_visits: 4.,
             value: [0., 1., 0.],
-            afterstate: None,
+            afterstate: crate::afterstate::Afterstate {
+                played: pack_move(48, 56, 1),
+                wdl: [0., 1., 0.],
+            },
         };
         let mut expected = vec![[0., 0.]; 64];
         expected[48][0] = 0.75;

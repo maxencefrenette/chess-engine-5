@@ -1,0 +1,22 @@
+kind = "ablation"
+screening = { mode = "gauntlet", pairs = 260 }
+
+[variants.visits.search.root_move]
+mode = "visits"
+
+[variants.one-ply.search.root_move]
+depth = 1
+
+[variants.all-visited.search.root_move]
+depth = 1
+min_visit_fraction = 0.000001
+
+[variants.conservative.search.root_move]
+depth = 1
+min_visit_fraction = 0.30
+uncertainty = 1.5
+
+[variants.light.search.root_move]
+depth = 1
+min_visit_fraction = 0.20
+uncertainty = 0.6

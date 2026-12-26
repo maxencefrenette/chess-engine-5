@@ -1,0 +1,77 @@
+device = "cuda"
+seed = 4974649874018051125
+git_revision = "3aca24ca43354637cb2ae271a5d46e040d215734"
+kind = "ablation"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.25-9-remove-pawn-file-lookups"
+
+[effects]
+training = true
+inference = true
+changes_loss = false
+training_speed = true
+inference_speed = true
+
+[benchmark.training]
+control_seconds = 0.0000802479983750037
+treatment_seconds = 0.00007834321580234933
+ratio = 0.9762153088742844
+ci95 = [
+    0.9703030775964997,
+    0.9821635644412724,
+]
+
+[benchmark.inference]
+control_seconds = 0.001391654784204672
+treatment_seconds = 0.0013900746151279198
+ratio = 0.9988657419887751
+ci95 = [
+    0.9983499467763681,
+    0.9993818036855966,
+]
+
+[control]
+train_positions = 940941
+positions_seen = 18818820
+optimizer_steps = 147040
+generation_seconds = 2061.226776943
+training_seconds = 1521.264800924
+budget_seconds = 3584.3007258549997
+test_policy_loss = 1.8354418549857716
+test_wdl_loss = 0.5760718774534549
+test_loss = 2.4115137324392264
+
+[treatment]
+train_positions = 955449
+positions_seen = 19108980
+optimizer_steps = 149300
+generation_seconds = 2093.003381728
+training_seconds = 1512.03714187
+budget_seconds = 3606.751127611
+test_policy_loss = 1.837389403062517
+test_wdl_loss = 0.5734667521861456
+test_loss = 2.4108561552486627
+
+[comparison]
+verdict = "passed"
+pairs = 686
+nElo = 7.845228138405765
+ci95 = [
+    -11.708390162283575,
+    26.99587618628333,
+]
+wdl = [
+    501,
+    402,
+    469,
+]
+counts = [
+    62,
+    141,
+    265,
+    139,
+    79,
+]
+candidate_visits = [
+    600,
+    1000,
+]

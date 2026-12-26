@@ -1,12 +1,12 @@
-use crate::{GateConfig, INPUTS, InputEncoding, value::ValueConfig};
+use crate::{AttackMaps, GateConfig, INPUTS, value::ValueConfig};
 use candle_core::Result;
 
 #[chess_config::toml_config]
 #[derive(Clone, Copy, Debug, serde::Serialize, chess_config::Compare)]
 #[scope(model)]
 pub struct ModelConfig {
-    #[effects(nested)]
-    pub encoding: InputEncoding,
+    #[effects(training_speed, inference_speed)]
+    pub attack_maps: AttackMaps,
     #[effects(training_speed, inference_speed)]
     pub width: usize,
     #[effects(training_speed, inference_speed)]
@@ -76,7 +76,7 @@ impl SmolgenConfig {
 
 impl ModelConfig {
     pub fn input_channels(self) -> usize {
-        INPUTS + self.encoding.maps.channels()
+        INPUTS + self.attack_maps.channels()
     }
 
     pub(crate) fn validate(self) -> Result<()> {

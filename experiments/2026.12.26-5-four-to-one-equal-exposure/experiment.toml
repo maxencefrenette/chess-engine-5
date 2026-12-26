@@ -1,0 +1,9 @@
+kind = "improvement"
+
+[treatment.training.sources.shallow]
+proportion = 0.8
+epochs = 12.5
+
+[treatment.training.sources.deep]
+proportion = 0.2
+epochs = 50.0

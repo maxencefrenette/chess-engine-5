@@ -1,0 +1,243 @@
+git_revision = "3aca24ca43354637cb2ae271a5d46e040d215734"
+screening_seed = 6248190481009053299
+kind = "ablation"
+selected = "one-ply"
+
+[screening]
+mode = "gauntlet"
+pairs = 260
+require_gain = false
+
+[variants.visits]
+device = "cuda"
+seed = 6248190481009053299
+git_revision = "3aca24ca43354637cb2ae271a5d46e040d215734"
+kind = "ablation"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.26-1-root-choice-without-replies/variants/visits"
+
+[variants.visits.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants.visits.comparison]
+verdict = "fixed"
+pairs = 260
+nElo = -74.50452736976256
+ci95 = [
+    -104.42424630328746,
+    -44.584808436237644,
+]
+wdl = [
+    133,
+    175,
+    212,
+]
+counts = [
+    35,
+    67,
+    110,
+    38,
+    10,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants.one-ply]
+device = "cuda"
+seed = 6248190481009053299
+git_revision = "3aca24ca43354637cb2ae271a5d46e040d215734"
+kind = "ablation"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.26-1-root-choice-without-replies/variants/one-ply"
+
+[variants.one-ply.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants.one-ply.comparison]
+verdict = "fixed"
+pairs = 260
+nElo = 25.405235921308734
+ci95 = [
+    -4.514483012216185,
+    55.324954854833706,
+]
+wdl = [
+    181,
+    185,
+    154,
+]
+counts = [
+    17,
+    45,
+    115,
+    60,
+    23,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants.all-visited]
+device = "cuda"
+seed = 6248190481009053299
+git_revision = "3aca24ca43354637cb2ae271a5d46e040d215734"
+kind = "ablation"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.26-1-root-choice-without-replies/variants/all-visited"
+
+[variants.all-visited.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants.all-visited.comparison]
+verdict = "fixed"
+pairs = 260
+nElo = 14.699891000028616
+ci95 = [
+    -15.219827933496314,
+    44.6196099335535,
+]
+wdl = [
+    179,
+    178,
+    163,
+]
+counts = [
+    20,
+    48,
+    110,
+    60,
+    22,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants.conservative]
+device = "cuda"
+seed = 6248190481009053299
+git_revision = "3aca24ca43354637cb2ae271a5d46e040d215734"
+kind = "ablation"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.26-1-root-choice-without-replies/variants/conservative"
+
+[variants.conservative.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants.conservative.comparison]
+verdict = "fixed"
+pairs = 260
+nElo = -5.806565192025628
+ci95 = [
+    -35.72628412555058,
+    24.11315374149932,
+]
+wdl = [
+    162,
+    190,
+    168,
+]
+counts = [
+    18,
+    58,
+    111,
+    58,
+    15,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants.light]
+device = "cuda"
+seed = 6248190481009053299
+git_revision = "3aca24ca43354637cb2ae271a5d46e040d215734"
+kind = "ablation"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.26-1-root-choice-without-replies/variants/light"
+
+[variants.light.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants.light.comparison]
+verdict = "fixed"
+pairs = 260
+nElo = 12.398752971541617
+ci95 = [
+    -17.520965961983308,
+    42.31847190506648,
+]
+wdl = [
+    166,
+    200,
+    154,
+]
+counts = [
+    10,
+    56,
+    123,
+    54,
+    17,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[confirmation]
+device = "cuda"
+seed = 193458950194918743
+git_revision = "3aca24ca43354637cb2ae271a5d46e040d215734"
+kind = "ablation"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.26-1-root-choice-without-replies/confirmation"
+
+[confirmation.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[confirmation.comparison]
+verdict = "failed"
+pairs = 1212
+nElo = -15.062391420951833
+ci95 = [
+    -29.626503272239642,
+    0.1557005610503976,
+]
+wdl = [
+    784,
+    768,
+    872,
+]
+counts = [
+    102,
+    275,
+    538,
+    203,
+    94,
+]
+candidate_visits = [
+    600,
+    1000,
+]

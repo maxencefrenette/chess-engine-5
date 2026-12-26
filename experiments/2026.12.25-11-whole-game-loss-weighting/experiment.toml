@@ -1,0 +1,4 @@
+kind = "improvement"
+
+[treatment.training]
+game_length_exponent = 0.5

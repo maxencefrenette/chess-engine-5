@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::config::TrainingConfig;
+use crate::{afterstate::Afterstate, config::TrainingConfig};
 pub use chess_data::Result;
 use chess_data::{discover_shards, read_shard};
 use rand::{SeedableRng, seq::SliceRandom};
@@ -15,7 +15,7 @@ use chess_network::perspective;
 pub struct Row {
     pub(crate) board: chess_encoding::Board,
     pub(crate) moves: Vec<(u16, u16)>,
-    pub(crate) afterstate: Option<crate::afterstate::Afterstate>,
+    pub(crate) afterstate: Afterstate,
     pub(crate) total_visits: f32,
     pub value: [f32; 3],
 }
@@ -106,72 +106,78 @@ pub(crate) fn load(
     for (id, rows) in games.by_ref().take(test_games) {
         test_ids.push(id);
         if retain_holdout {
-            test.extend(rows);
+            encode_game(rows, root_fraction, &mut test)?;
         }
     }
 
     // Take a random prefix of whole games, including the game crossing the target.
     let mut train = Vec::new();
     let mut train_games = 0;
+    let mut generation_ns = 0u128;
+    let started = std::time::Instant::now();
     for (_, rows) in games {
-        train.extend(rows);
+        generation_ns += rows
+            .iter()
+            .map(|r| u128::from(r.generation_ns_per_position))
+            .sum::<u128>();
+        encode_game(rows, root_fraction, &mut train)?;
         train_games += 1;
         if train.len() >= train_positions {
             break;
         }
     }
-    let estimated_generation_seconds = train
-        .iter()
-        .map(|row| u128::from(row.generation_ns_per_position))
-        .sum::<u128>() as f64
-        / 1e9;
-    let started = std::time::Instant::now();
-    let afterstates = if config.afterstate_weight > 0. {
-        crate::afterstate::targets(&train)
-    } else {
-        (0..train.len()).map(|_| None).collect()
-    };
-    let target_seconds = started.elapsed().as_secs_f64();
     Ok(Dataset {
-        target_seconds,
-        train: train
-            .into_iter()
-            .zip(afterstates)
-            .map(|(row, afterstate)| encode_row(row, root_fraction, afterstate))
-            .collect(),
-        test: test
-            .into_iter()
-            .map(|row| encode_row(row, root_fraction, None))
-            .collect(),
+        target_seconds: started.elapsed().as_secs_f64(),
+        train,
+        test,
         train_games,
         test_ids,
-        estimated_generation_seconds,
+        estimated_generation_seconds: generation_ns as f64 / 1e9,
     })
 }
 
-fn encode_row(
-    row: chess_data::Row,
+fn encode_game(
+    game: Vec<chess_data::Row>,
     root_fraction: f32,
-    afterstate: Option<crate::afterstate::Afterstate>,
-) -> Row {
-    let root = row.position.root_wdl();
-    let mut outcome = [0.; 3];
-    outcome[(row.value + 1) as usize] = 1.;
-    let black_to_move = !row.position.ply.is_multiple_of(2);
-    let (snapshot, mut moves) = row.position.into_board_and_policy();
-    let (board, mask) = perspective::orient(snapshot, black_to_move);
-    if mask != 0 {
-        for (mv, _) in &mut moves {
-            *mv ^= mask;
+    output: &mut Vec<Row>,
+) -> Result<()> {
+    let mut rows = game.into_iter().peekable();
+    while let Some(row) = rows.next() {
+        let root = row.position.root_wdl();
+        let mut outcome = [0.; 3];
+        outcome[(row.value + 1) as usize] = 1.;
+        // The child is already in its own perspective. Only the final result needs flipping.
+        let wdl = if let Some(next) = rows.peek() {
+            if row.position.ply.checked_add(1) != Some(next.position.ply) {
+                return Err(format!("nonconsecutive plies in game {}", row.game_id).into());
+            }
+            next.position.root_wdl()
+        } else {
+            [outcome[2], outcome[1], outcome[0]]
+        };
+        let played = row.position.played_move();
+        let black_to_move = !row.position.ply.is_multiple_of(2);
+        let (snapshot, mut moves) = row.position.into_board_and_policy();
+        let (board, mask) = perspective::orient(snapshot, black_to_move);
+        if mask != 0 {
+            for (mv, _) in &mut moves {
+                *mv ^= mask;
+            }
         }
+        output.push(Row {
+            board,
+            afterstate: Afterstate {
+                played: played ^ mask,
+                wdl,
+            },
+            total_visits: moves.iter().map(|&(_, visits)| f32::from(visits)).sum(),
+            moves,
+            value: std::array::from_fn(|i| {
+                (1. - root_fraction) * outcome[i] + root_fraction * root[i]
+            }),
+        });
     }
-    Row {
-        board,
-        afterstate,
-        total_visits: moves.iter().map(|&(_, visits)| f32::from(visits)).sum(),
-        moves,
-        value: std::array::from_fn(|i| (1. - root_fraction) * outcome[i] + root_fraction * root[i]),
-    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -191,6 +197,26 @@ mod tests {
             root_d,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn afterstates_use_parent_moves_and_child_values() -> Result<()> {
+        let make = |ply, value| chess_data::Row {
+            game_id: 0,
+            value,
+            generation_ns_per_position: 1,
+            position: position(ply, if ply == 12 { 0.5 } else { -0.5 }, 0.5),
+        };
+        let mut rows = Vec::new();
+        encode_game(vec![make(11, -1), make(12, 1)], 0.5, &mut rows)?;
+        assert_eq!(rows[0].afterstate.played, perspective::move_mask(true));
+        assert_eq!(rows[0].afterstate.wdl, [0., 0.5, 0.5]);
+        assert_eq!(rows[1].afterstate.played, 0);
+        assert_eq!(rows[1].afterstate.wdl, [1., 0., 0.]);
+        encode_game(vec![make(25, 0)], 0.5, &mut rows)?;
+        assert_eq!(rows[2].afterstate.wdl, [0., 1., 0.]);
+        assert!(encode_game(vec![make(3, 0), make(5, 0)], 0.5, &mut rows).is_err());
+        Ok(())
     }
 
     #[test]
@@ -234,17 +260,12 @@ mod tests {
         chess_data::write_shard(dir.path(), 0, games, 1_000_000_000)?;
         let shards = discover_shards(dir.path())?;
         let mut config = crate::Recipe::from_repo_file("model.toml")?.training;
-        config.afterstate_weight = 1.;
         for (target, games) in [(1, 1), (4, 1), (5, 2), (36, 9)] {
             let data = load(&shards, &config, 42, target, true)?;
             assert_eq!(data.test.len(), 4);
             assert_eq!(data.train_games, games);
             assert_eq!(data.train.len(), 4 * games);
             assert_eq!(data.estimated_generation_seconds, (4 * games) as f64);
-            assert_eq!(
-                data.train.iter().filter(|r| r.afterstate.is_some()).count(),
-                3 * games
-            );
         }
         config.sources.truncate(1);
         config.evaluation_source = config.sources.keys().next().unwrap().clone();
@@ -288,7 +309,6 @@ mod tests {
             42,
         )?;
         let mut config = crate::Recipe::from_repo_file("model.toml")?.training;
-        config.afterstate_weight = 0.;
         let outcome = [0., 1., 0.];
         let shards = discover_shards(dir.path())?;
         for (fraction, target) in [

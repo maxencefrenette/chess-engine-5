@@ -1,4 +1,4 @@
-model = "/data/chess/chess-engine-5/models/2026.12.25-1-mean-afterstate/treatment"
+model = "/data/chess/chess-engine-5/models/2026.12.26-4-more-shallow-games-equal-exposure/treatment"
 games_per_shard = 500
 batch = 256
 leaves_per_game = 4
@@ -8,11 +8,11 @@ book = "UHO_Lichess_4560_v1.epd"
 
 [sources.shallow]
 visits_per_move = 400
-total_games = 11100
+total_games = 13733
 
 [sources.deep]
 visits_per_move = 800
-total_games = 9500
+total_games = 6867
 
 [search]
 root_move = { mode = "visits" }

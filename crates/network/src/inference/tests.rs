@@ -66,7 +66,7 @@ fn cuda_replays_match_eager_with_changing_inputs() -> Result<(), Box<dyn std::er
                     *mv ^= mask;
                 }
             }
-            crate::encode_position(&mut features, &b, model.net.config.encoding.maps);
+            crate::encode_position(&mut features, &b, model.net.config.attack_maps);
         }
         let unpadded = PolicyInputs::from_tensor(
             candle_core::Tensor::from_vec(

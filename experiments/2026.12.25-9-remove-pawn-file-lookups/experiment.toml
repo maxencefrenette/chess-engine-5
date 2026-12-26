@@ -1,0 +1,4 @@
+kind = "ablation"
+
+[treatment.model.encoding]
+pawn_width = 0

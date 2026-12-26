@@ -1,0 +1,77 @@
+device = "cuda"
+seed = 1537660011413424336
+git_revision = "3aca24ca43354637cb2ae271a5d46e040d215734"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.25-11-whole-game-loss-weighting"
+
+[effects]
+training = true
+inference = false
+changes_loss = false
+training_speed = true
+inference_speed = false
+
+[benchmark.training]
+control_seconds = 0.00008534698845884165
+treatment_seconds = 0.0000886721692789204
+ratio = 1.0272187514637063
+ci95 = [
+    0.989542964981537,
+    1.0663290030851196,
+]
+
+[benchmark.inference]
+control_seconds = 0.0013912501468298106
+treatment_seconds = 0.0013890647130144608
+ratio = 0.998431264621868
+ci95 = [
+    0.9978579260571389,
+    0.9990049326093549,
+]
+
+[control]
+train_positions = 955549
+positions_seen = 19110980
+optimizer_steps = 149320
+generation_seconds = 2093.106567674
+training_seconds = 1505.069655695
+budget_seconds = 3599.87054938
+test_policy_loss = 1.8345841100382594
+test_wdl_loss = 0.5703030464336666
+test_loss = 2.404887156471926
+
+[treatment]
+train_positions = 955549
+positions_seen = 19110980
+optimizer_steps = 149320
+generation_seconds = 2093.106567674
+training_seconds = 1502.450999512
+budget_seconds = 3597.2260848570004
+test_policy_loss = 1.8355472266456232
+test_wdl_loss = 0.5710677327224108
+test_loss = 2.406614959368034
+
+[comparison]
+verdict = "failed"
+pairs = 6088
+nElo = 7.214428494667424
+ci95 = [
+    -1.9239838134659013,
+    16.82920772307319,
+]
+wdl = [
+    4242,
+    3844,
+    4090,
+]
+counts = [
+    595,
+    1262,
+    2264,
+    1330,
+    637,
+]
+candidate_visits = [
+    600,
+    1000,
+]

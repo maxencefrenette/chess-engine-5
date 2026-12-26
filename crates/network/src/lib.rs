@@ -3,7 +3,6 @@ mod channel_gate;
 pub mod checkpoint;
 mod config;
 pub mod inference;
-mod pawn_files;
 pub mod perspective;
 mod policy;
 pub mod policy_inputs;
@@ -16,13 +15,11 @@ pub use channel_gate::GateConfig;
 pub use config::{
     InferenceConfig, InferencePrecision, ModelConfig, SmolgenConfig, SmolgenDimensions,
 };
-pub use pawn_files::InputEncoding;
 pub use policy_inputs::{encode_position, move_indices};
 
 use candle_core::{Result, Tensor};
 use candle_nn::{Init, Linear, Module, VarBuilder, linear, linear_no_bias};
 use channel_gate::ChannelGate;
-use pawn_files::PawnFiles;
 use policy::PolicyHead;
 use transformer::Block;
 use value::ValueHead;
@@ -33,7 +30,6 @@ pub const INPUTS: usize = 21;
 pub struct Net {
     config: ModelConfig,
     input: Linear,
-    pawn_file: Option<PawnFiles>,
     square: Tensor,
     layers: Vec<Block>,
     gate: Option<ChannelGate>,
@@ -48,7 +44,6 @@ impl Net {
         Ok(Self {
             config,
             input: linear(config.input_channels(), config.width, vb.pp("input"))?,
-            pawn_file: PawnFiles::new(vb.clone(), config)?,
             square: vb.get_with_hints(
                 (SQUARES, config.width),
                 "square",
@@ -112,9 +107,6 @@ impl Net {
     fn encode(&self, position: &Tensor) -> Result<Tensor> {
         let position = position.to_dtype(self.input.weight().dtype())?;
         let mut x = self.input.forward(&position)?.broadcast_add(&self.square)?;
-        if let Some(pawns) = &self.pawn_file {
-            x = pawns.add(&x, &position)?;
-        }
         let mut attention_bias = None;
         for layer in &self.layers {
             if let Some(smolgen) = &layer.smolgen {

@@ -26,7 +26,7 @@ A move can score well on average in MCTS even when the opponent has a strong rep
 
 ### Mixed-budget self-play
 
-Training interleaves equal numbers of positions from 400-visit and 800-visit self-play games. This is lower than self-play visits used by Lc0. We found that data generation budget is better spent on playing more games rather than on higher visit counts. We currently do not know why mixed visits self-play is better than a fixed intermediate visit-count.
+We select twice as many positions from 400-visit games as from 800-visit games. Training interleaves 15 passes over the 400-visit positions with 30 passes over the 800-visit positions. This [buys more distinct positions](experiments/2026.12.26-4-more-shallow-games-equal-exposure/) while keeping each source’s share of training examples near 50%.
 
 ## Improvement loop
 

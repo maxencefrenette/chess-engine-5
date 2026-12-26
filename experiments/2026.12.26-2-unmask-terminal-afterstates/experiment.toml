@@ -1,0 +1,4 @@
+kind = "ablation"
+
+[treatment.training]
+mask_terminal_afterstates = false

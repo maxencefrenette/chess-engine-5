@@ -1,0 +1,14 @@
+kind = "improvement"
+screening = { mode = "gauntlet", pairs = 280, require_gain = true }
+
+[variants.quarter.search.first_play]
+prior_visits = 0.25
+
+[variants.half.search.first_play]
+prior_visits = 0.5
+
+[variants.one.search.first_play]
+prior_visits = 1.0
+
+[variants.two.search.first_play]
+prior_visits = 2.0
