@@ -61,8 +61,13 @@ impl Config {
     }
 }
 
-/// Fixed-sample normal approximation over game-pair scores.
-pub(crate) fn fixed_estimate(counts: [u64; 5]) -> Option<Estimate> {
+pub struct FixedScore {
+    pub normalized: Estimate,
+    pub score_interval: [f64; 2],
+}
+
+/// Fixed-sample estimates from the same game pairs on the nElo and points scales.
+pub fn fixed_score(counts: [u64; 5]) -> Option<FixedScore> {
     let pairs = counts.iter().sum::<u64>() as f64;
     if pairs < 2.0 {
         return None;
@@ -72,11 +77,18 @@ pub(crate) fn fixed_estimate(counts: [u64; 5]) -> Option<Estimate> {
         return None;
     }
     let margin = 1.959963984540054 * (variance / (pairs - 1.0)).sqrt();
-    Some(Estimate {
-        nelo: score_to_nelo(mean, variance),
-        interval: [mean - margin, mean + margin]
-            .map(|score| score_to_nelo(score.clamp(0.0, 1.0), variance)),
+    let score_interval = [(mean - margin).max(0.), (mean + margin).min(1.)];
+    Some(FixedScore {
+        normalized: Estimate {
+            nelo: score_to_nelo(mean, variance),
+            interval: score_interval.map(|score| score_to_nelo(score, variance)),
+        },
+        score_interval,
     })
+}
+
+pub(crate) fn fixed_estimate(counts: [u64; 5]) -> Option<Estimate> {
+    fixed_score(counts).map(|score| score.normalized)
 }
 
 fn score_to_nelo(score: f64, pair_variance: f64) -> f64 {

@@ -1,17 +1,18 @@
 ---
 name: experiments
-description: Plan, run, and interpret experiments on training data, model architecture, training recipes, model inference, and search in batched games.
+description: Plan and interpret model, training, self-play and search experiments and external Stockfish benchmarks.
 ---
 
 # Experiments
 
 Run experiments sequentially. Finish each evaluation and promotion decision before starting the next experiment.
 
-Use `experiment` for promotion tests and sweeps. Choose the kind before running.
+Choose the experiment kind before running.
 
 * `improvement` is the default choice and requires a gainer.
 * `ablation` allows non-regression when removing significant complexity.
 * `data_refresh` uses the incumbent to generate fresh self-play. Train the control on existing data and the candidate on fresh data with the same recipe and seed. Use the [−5, +10] nElo refresh SPRT.
+* `benchmark` measures the deployed engine against a fixed Stockfish opponent over UCI. Use a fresh opening sample each time. The runner writes the report and strength history. There is no promotion.
 
 Freeze the candidate before drawing a fresh seed independent of screening. Resume interrupted runs. Never retry a failed comparison with another seed. Review `results.toml` before using `experiment promote`.
 

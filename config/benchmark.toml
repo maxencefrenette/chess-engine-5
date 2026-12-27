@@ -1,0 +1,12 @@
+pairs = 600
+opening_book = "UHO_Lichess_4560_v1.epd"
+
+[clock]
+initial_ms = 10000
+increment_ms = 100
+
+[stockfish]
+threads = 8
+hash_mb = 256
+# Fixed after the initial 10+0.1 calibration. Keep this opponent across runs.
+uci_elo = 2400

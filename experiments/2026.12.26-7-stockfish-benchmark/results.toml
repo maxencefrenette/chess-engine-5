@@ -1,0 +1,60 @@
+seed = 504148060172938562
+git_revision = "60e39bbec3b83d1a4a7151434c8082cdc9bcb668"
+dirty = true
+artifacts = "/data/chess/chess-engine-5/models/2026.12.26-7-stockfish-benchmark"
+stockfish = "Stockfish 19"
+fastchess = "fastchess alpha 1.8.3 compiled for ubuntu-22.04 20261107-d7b47e8 (CI)"
+cpu = "AMD Ryzen 7 3800X 8-Core Processor"
+gpu = "NVIDIA GeForce RTX 5070"
+
+[sha256]
+"benchmark.toml" = "698ce66375c8051ec528ddc9cb39aa3807bfd7407eabbfa5881d067032e4ee95"
+ce5 = "b8c9c5fefeec133080f4bb7d034b6b209d08a0fead067fd4f55e36dbb4ea2b3c"
+"checkpoint/config.toml" = "bc137ed1936b95df4c8a50bd12d7194fd210d8edb9447ea9911db5712447bdb4"
+"checkpoint/weights.safetensors" = "d345a66cadf569ecd4533f0c6ee6bc6975a36b9335c8b0db95746f682c6b917d"
+"engine.toml" = "91aec5b52a4a8fdc548b8b24cca7153cc203c075c5f429b62aac9e2255583f96"
+fastchess = "091bf93dcf08e15d14b77bc2374d0a423982b32200e8add69f17bace3a34b31f"
+"openings.epd" = "caac95846e629f393f2cb77e79fb9d21ab7b51d6a366057c3727ae2f99441734"
+stockfish = "0f83d24cc46d2c66c60f16001af5444873bc112b7d028594513426894c12da19"
+
+[summary]
+pairs = 600
+wdl = [
+    761,
+    93,
+    346,
+]
+counts = [
+    32,
+    28,
+    256,
+    61,
+    223,
+]
+score = 0.6729166666666667
+nElo = 145.1800262351851
+ci95 = [
+    125.5059667442511,
+    164.85408572611908,
+]
+stockfish_equivalent = 2525.321147968748
+stockfish_equivalent_ci95 = [
+    2507.1441512514252,
+    2544.1812698191347,
+]
+mean_game_plies = 150.6
+visits_per_move = 6672.275014369722
+visits_per_second = 29618.344798227063
+mean_final_clock_ms = 655.5116666666667
+time_forfeits = [
+    0,
+    0,
+]
+crashes = [
+    0,
+    0,
+]
+illegal_moves = [
+    0,
+    0,
+]

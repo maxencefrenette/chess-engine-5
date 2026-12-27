@@ -18,6 +18,14 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Play over UCI with the deployed checkpoint or a specified model.
+    Uci {
+        model: Option<PathBuf>,
+        #[arg(long, default_value = "cuda")]
+        device: chess_config::DeviceConfig,
+        #[command(flatten)]
+        config: ConfigArgs,
+    },
     Search {
         #[arg(long, default_value = "cuda")]
         device: chess_config::DeviceConfig,
@@ -83,6 +91,11 @@ enum SearchAction {
 
 fn run() -> Result<(), Box<dyn Error>> {
     match Cli::parse().command {
+        Command::Uci {
+            model,
+            device,
+            config,
+        } => uci(model, device, config)?,
         Command::EvalModel {
             action,
             eval,
@@ -173,6 +186,19 @@ fn run() -> Result<(), Box<dyn Error>> {
         } => search(device, &model, visits, moves)?,
     }
     Ok(())
+}
+
+fn uci(
+    model: Option<PathBuf>,
+    device: chess_config::DeviceConfig,
+    config: ConfigArgs,
+) -> Result<(), Box<dyn Error>> {
+    let model = match model {
+        Some(dir) => dir,
+        None => Options::from_repo_file("eval-model.toml")?.baseline_dir,
+    };
+    let engine: EngineConfig = config.load(&repo_config_path("engine.toml"))?;
+    Ok(chess_engine::uci::run(&model, device, engine.search)?)
 }
 
 fn search(

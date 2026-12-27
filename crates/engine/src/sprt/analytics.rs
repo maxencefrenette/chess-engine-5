@@ -7,7 +7,7 @@ use super::{
     score_to_nelo,
 };
 
-pub(crate) struct Estimate {
+pub struct Estimate {
     pub nelo: f64,
     pub interval: [f64; 2],
 }

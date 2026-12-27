@@ -80,24 +80,32 @@ impl Calibration {
         gauntlet: Gauntlet,
         rows: &[CategoricalNelo],
     ) -> Result<()> {
-        let labels = rows.iter().map(|r| r.label.as_str()).collect();
-        let points = rows
-            .iter()
-            .enumerate()
-            .map(|(i, r)| Point::nelo(i as f64, r.nelo, r.lower, r.upper))
-            .collect();
-        draw(
-            path,
-            x_label,
-            self.nelo_metric(gauntlet),
-            Axis::Categories(labels),
-            points,
-        )
+        categorical_nelo(path, x_label, self.nelo_metric(gauntlet), rows)
     }
 
     fn nelo_metric(&self, gauntlet: Gauntlet) -> Metric {
         Metric::Nelo(gauntlet, self.training_nelo_stddev)
     }
+}
+
+/// Each observation is a fixed checkpoint playing the same external opponent.
+pub fn nelo_history(path: &Path, rows: &[CategoricalNelo]) -> Result<()> {
+    categorical_nelo(path, "Benchmark date", Metric::History, rows)
+}
+
+fn categorical_nelo(
+    path: &Path,
+    x_label: &str,
+    metric: Metric,
+    rows: &[CategoricalNelo],
+) -> Result<()> {
+    let labels = rows.iter().map(|r| r.label.as_str()).collect();
+    let points = rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| Point::nelo(i as f64, r.nelo, r.lower, r.upper))
+        .collect();
+    draw(path, x_label, metric, Axis::Categories(labels), points)
 }
 
 fn margin(stddev: f64) -> Result<f64> {
@@ -175,6 +183,7 @@ enum Axis<'a> {
 enum Metric {
     Loss,
     Nelo(Gauntlet, f64),
+    History,
 }
 
 fn range(values: impl Iterator<Item = f64>) -> Result<Range<f64>> {
@@ -226,7 +235,7 @@ fn prepare_y_axis(points: &mut [Point], metric: &Metric) -> Result<Range<f64>> {
             point.include_training_noise(training_margin);
         }
     }
-    let zero = matches!(metric, Metric::Nelo(..)).then_some(0.0);
+    let zero = (!matches!(metric, Metric::Loss)).then_some(0.0);
     range(points.iter().flat_map(|p| [p.lower, p.upper]).chain(zero))
 }
 
@@ -239,7 +248,7 @@ fn draw(
 ) -> Result<()> {
     let y = prepare_y_axis(&mut points, &metric)?;
 
-    let numeric = matches!(axis, Axis::Numeric);
+    let connected = matches!(axis, Axis::Numeric) || matches!(metric, Metric::History);
     let (x, width, ticks) = match axis {
         Axis::Numeric => {
             let x = range(points.iter().map(|p| p.x))?;
@@ -265,7 +274,9 @@ fn draw(
 
     let (name, y_label) = match metric {
         Metric::Nelo(Gauntlet::Model, _) => ("nElo", "nElo (95% CI, match + training)"),
-        Metric::Nelo(Gauntlet::Search, _) => ("nElo", "nElo (95% CI, match only)"),
+        Metric::Nelo(Gauntlet::Search, _) | Metric::History => {
+            ("nElo", "nElo (95% CI, match only)")
+        }
         Metric::Loss => ("Loss", "Loss (95% CI)"),
     };
     let root = SVGBackend::new(path, (width, 420)).into_drawing_area();
@@ -302,20 +313,20 @@ fn draw(
                 .pos(Pos::new(HPos::Center, VPos::Top)),
         ))?;
     }
-    if matches!(metric, Metric::Nelo(..)) {
+    if !matches!(metric, Metric::Loss) {
         chart.draw_series([PathElement::new(
             [(x.start, 0.0), (x.end, 0.0)],
             INK.mix(0.4),
         )])?;
     }
-    if numeric {
+    if connected {
         chart.draw_series(LineSeries::new(
             points.iter().map(|p| (p.x, p.y)),
             color(0, 1).stroke_width(LINE_WIDTH),
         ))?;
     }
     for (i, p) in points.iter().enumerate() {
-        let ink = if numeric {
+        let ink = if connected {
             color(0, 1)
         } else {
             color(i, points.len())

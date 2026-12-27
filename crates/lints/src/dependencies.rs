@@ -7,6 +7,7 @@ fn allowed(package: &str) -> &'static [&'static str] {
     match package {
         "experiment" => &[
             "chess-charts",
+            "chess-opening-book",
             "chess-config",
             "chess-engine",
             "chess-trainer",

@@ -24,6 +24,7 @@ mod folders;
 mod plan;
 mod promote;
 mod recipe;
+mod stockfish;
 mod sweep;
 use plan::{Experiment, Snapshot};
 use recipe::ExperimentKind;
@@ -32,6 +33,12 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 #[derive(Parser)]
 enum Cli {
+    /// Benchmark the deployed UCI engine against Stockfish. No promotion.
+    Benchmark {
+        /// Random opening seed unless specified.
+        #[arg(long, value_parser = clap::value_parser!(u64).range(..=i64::MAX as u64))]
+        seed: Option<u64>,
+    },
     /// Create a dated experiment folder with an editable experiment.toml.
     ///
     /// Set kind to "improvement" or "ablation". Override fields under treatment.model,
@@ -510,6 +517,12 @@ enum Action<'a> {
 
 fn existing(folder: &Path, artifacts: &Path, action: Action<'_>) -> Result<()> {
     let _lock = lock(artifacts)?;
+    if artifacts.join("benchmark.toml").exists() {
+        if !matches!(action, Action::Resume) {
+            return Err("benchmarks have no selection or promotion".into());
+        }
+        return stockfish::resume(folder, artifacts);
+    }
     let frozen: Frozen = toml::from_str(&fs::read_to_string(artifacts.join("snapshot.toml"))?)?;
     if sweep::is_sweep(&frozen.snapshot.plan)? {
         return sweep::existing(folder, artifacts, frozen, action);
@@ -553,6 +566,9 @@ fn existing(folder: &Path, artifacts: &Path, action: Action<'_>) -> Result<()> {
 fn main() -> Result<()> {
     let command = Cli::parse();
     match &command {
+        Cli::Benchmark { seed } => {
+            stockfish::start(seed.unwrap_or_else(|| rand::random_range(0..=i64::MAX as u64)))
+        }
         Cli::New { name, sweep } => {
             println!("{}", folders::create(name, *sweep)?.display());
             Ok(())

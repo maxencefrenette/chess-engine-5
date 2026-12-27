@@ -7,6 +7,7 @@ use std::{
 
 use crate::{model_evaluator::ModelEvaluator, settings::SearchSettings, sprt};
 
+pub use crate::sprt::{FixedScore, fixed_score};
 pub mod benchmark;
 pub mod gauntlet;
 mod openings;

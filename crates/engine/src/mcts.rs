@@ -128,6 +128,10 @@ impl Search {
         self.tree.choose_move(temperature, rule, rng)
     }
 
+    pub(crate) fn committed_visits(&self) -> u32 {
+        self.tree.committed_visits()
+    }
+
     pub fn root_value(&self) -> f32 {
         self.tree.root_value()
     }

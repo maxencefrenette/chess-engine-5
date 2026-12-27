@@ -41,14 +41,12 @@ pub fn slug(name: &str) -> std::result::Result<String, String> {
 }
 
 pub fn create(name: &str, sweep: bool) -> Result<PathBuf> {
+    create_plan(name, if sweep { SWEEP } else { TEMPLATE })
+}
+
+pub fn create_plan(name: &str, template: &str) -> Result<PathBuf> {
     let date = chrono::Local::now().format("%Y.%m.%d").to_string();
-    allocate(
-        Path::new(REPORTS),
-        Path::new(MODELS),
-        &date,
-        name,
-        if sweep { SWEEP } else { TEMPLATE },
-    )
+    allocate(Path::new(REPORTS), Path::new(MODELS), &date, name, template)
 }
 
 fn allocate(

@@ -1,6 +1,8 @@
 [tools]
 hk = "2.15.0"
 rust = "1.95.0"
+"github:official-stockfish/Stockfish" = { version = "sf_19", asset_pattern = "stockfish-linux-x86-64-universal.tar.gz", bin = "stockfish-linux-x86-64-universal" }
+"github:Disservin/fastchess" = { version = "1.8.3-alpha", asset_pattern = "fastchess-linux-x86-64.tar", bin = "fastchess" }
 
 [tasks.test]
 description = "Run the Rust workspace tests"
@@ -25,6 +27,10 @@ export PATH="$CUDA_HOME/bin:$PATH"
 export LD_LIBRARY_PATH="$CUDA_HOME/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 exec
 """
+
+[tasks.uci]
+description = "Start a UCI session with the deployed model or a checkpoint"
+run = "mise run with-cuda -- cargo run --quiet --release --locked -p chess-engine --features cuda -- uci"
 
 [tasks.eval-model]
 description = "Evaluate a candidate checkpoint against a baseline on CUDA"

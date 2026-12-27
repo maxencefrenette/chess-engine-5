@@ -1,0 +1,36 @@
+kind = "benchmark"
+checkpoint = "/data/chess/chess-engine-5/models/2026.12.26-4-more-shallow-games-equal-exposure/treatment"
+
+[protocol]
+pairs = 600
+opening_book = "UHO_Lichess_4560_v1.epd"
+
+[protocol.clock]
+initial_ms = 10000
+increment_ms = 100
+
+[protocol.stockfish]
+threads = 8
+hash_mb = 256
+uci_elo = 2400
+
+[engine.search]
+exploration = 0.65
+root_exploration = 1.4
+reuse_subtree = true
+policy_temperature = 2.0
+
+[engine.search.root_move]
+mode = "negamax"
+depth = 2
+blend = 0.7
+min_visit_fraction = 0.15
+uncertainty = 1.0
+
+[engine.search.first_play]
+mode = "parent"
+reduction = 0.13
+
+[engine.search.pending_value]
+mode = "loss"
+amount = 1.0
