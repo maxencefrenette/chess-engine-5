@@ -1,7 +1,27 @@
 #[chess_config::toml_config]
-#[derive(serde::Serialize)]
+#[derive(Clone, Copy, serde::Serialize)]
 pub struct EngineConfig {
     pub search: SearchSettings,
+    pub uci: UciSettings,
+}
+
+#[chess_config::toml_config]
+#[derive(Clone, Copy, serde::Serialize)]
+pub struct UciSettings {
+    pub batch_size: std::num::NonZeroU16,
+    pub time_management: TimeManagement,
+}
+
+#[chess_config::toml_config]
+#[derive(Clone, Copy, serde::Serialize)]
+pub struct TimeManagement {
+    pub overhead_ms: u64,
+    #[range(min = 0.0, max = 1.0)]
+    pub base_fraction: f64,
+    #[range(min = 0.0)]
+    pub ply_fraction: f64,
+    #[range(min = 0.0)]
+    pub increment_multiplier: f64,
 }
 
 #[chess_config::toml_config]

@@ -4,17 +4,16 @@ mod report;
 
 use std::{
     collections::BTreeMap,
-    env, fs,
-    io::{self, BufRead, BufReader, Write},
-    num::{NonZeroU32, NonZeroUsize},
+    fs,
+    num::NonZeroUsize,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
 };
 
+use crate::fastchess::{self, Clock, Game, binary};
 use chess_config::TomlConfig;
 use chess_engine::{matches::Options, settings::EngineConfig};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::{Result, atomic, folders, git_revision, lock};
 
@@ -25,23 +24,6 @@ struct Protocol {
     opening_book: String,
     clock: Clock,
     stockfish: Stockfish,
-}
-
-#[chess_config::toml_config]
-#[derive(Serialize, PartialEq)]
-struct Clock {
-    initial_ms: NonZeroU32,
-    increment_ms: u32,
-}
-
-impl Clock {
-    fn tc(&self) -> String {
-        format!(
-            "{}+{}",
-            f64::from(self.initial_ms.get()) / 1000.,
-            f64::from(self.increment_ms) / 1000.
-        )
-    }
 }
 
 #[chess_config::toml_config]
@@ -75,37 +57,17 @@ struct Results {
     summary: Option<events::Summary>,
 }
 
+fn fingerprints(root: &Path) -> Result<BTreeMap<String, String>> {
+    fastchess::fingerprints(
+        root,
+        &["stockfish", "engine.toml", "openings.epd", "benchmark.toml"],
+    )
+}
+
 impl Results {
     fn save(&self, folder: &Path) -> Result<()> {
         atomic(&folder.join("results.toml"), toml::to_string_pretty(self)?)
     }
-}
-
-fn binary(name: &str) -> Result<PathBuf> {
-    env::split_paths(&env::var_os("PATH").unwrap_or_default())
-        .map(|dir| dir.join(name))
-        .find(|path| path.is_file())
-        .ok_or_else(|| format!("missing {name}, check the project tools in mise.toml").into())
-}
-
-fn fingerprints(root: &Path) -> Result<BTreeMap<String, String>> {
-    [
-        "ce5",
-        "fastchess",
-        "stockfish",
-        "engine.toml",
-        "checkpoint/config.toml",
-        "checkpoint/weights.safetensors",
-        "openings.epd",
-        "benchmark.toml",
-    ]
-    .into_iter()
-    .map(|name| {
-        let mut digest = Sha256::new();
-        io::copy(&mut fs::File::open(root.join(name))?, &mut digest)?;
-        Ok((name.to_owned(), format!("{:x}", digest.finalize())))
-    })
-    .collect()
 }
 
 fn output(mut command: Command, args: &[&str]) -> Result<String> {
@@ -124,24 +86,9 @@ pub(super) fn start(seed: u64) -> Result<()> {
         protocol: Protocol::from_repo_file("benchmark.toml")?,
     };
     let stockfish = binary("stockfish-linux-x86-64-universal")?;
-    let fastchess = binary("fastchess")?;
+
     let openings =
         chess_opening_book::load(&plan.protocol.opening_book, plan.protocol.pairs.get(), seed)?;
-    let status = Command::new("cargo")
-        .args([
-            "build",
-            "--release",
-            "--locked",
-            "-p",
-            "chess-engine",
-            "--features",
-            "cuda",
-        ])
-        .status()?;
-    if !status.success() {
-        return Err("could not build UCI engine".into());
-    }
-    let engine = env::current_exe()?.with_file_name("chess-engine");
     let dirty = !output(Command::new("git"), &["status", "--porcelain"])?.is_empty();
     let text = toml::to_string_pretty(&plan)?;
     let path = folders::create_plan("stockfish-benchmark", &text)?;
@@ -154,20 +101,12 @@ pub(super) fn start(seed: u64) -> Result<()> {
         folder.display(),
         artifacts.display()
     );
-    for (src, name) in [
-        (engine, "ce5"),
-        (fastchess, "fastchess"),
-        (stockfish, "stockfish"),
-    ] {
-        fs::copy(src, artifacts.join(name))?;
-    }
-    fs::create_dir(artifacts.join("checkpoint"))?;
-    for name in ["config.toml", "weights.safetensors"] {
-        fs::copy(
-            plan.checkpoint.join(name),
-            artifacts.join("checkpoint").join(name),
-        )?;
-    }
+    fastchess::freeze(
+        &artifacts,
+        &plan.checkpoint,
+        chess_config::DeviceConfig::Cuda,
+    )?;
+    fs::copy(stockfish, artifacts.join("stockfish"))?;
     fs::write(
         artifacts.join("engine.toml"),
         toml::to_string(&plan.engine)?,
@@ -228,108 +167,69 @@ fn finish(folder: &Path, plan: &Plan, mut results: Results) -> Result<()> {
     report::write(folder, plan, &results)
 }
 
-// Each attempt starts at the first incomplete pair. Retain the raw logs, including
-// any abandoned half-pair, so resuming doesn't depend on fastchess's live state.
-fn play(root: &Path, protocol: &Protocol) -> Result<Vec<events::Game>> {
-    let text = fs::read_to_string(root.join("openings.epd"))?;
-    let openings: Vec<_> = text.lines().collect();
-    if openings.len() != protocol.pairs.get() {
-        return Err("opening count mismatch".into());
-    }
-    let mut games = Vec::new();
-    for index in 1.. {
-        let dir = root.join(format!("part-{index}"));
-        let remaining = &openings[games.len() / 2..];
-        let fresh = !dir.try_exists()?;
-        if fresh {
-            fs::create_dir(&dir)?;
-            fs::write(dir.join("openings.epd"), remaining.join("\n") + "\n")?;
-            println!(
-                "{} pairs complete, {} to play in {}",
-                games.len() / 2,
-                remaining.len(),
-                dir.display()
-            );
-            run_match(root, &dir, protocol, remaining.len())?;
-        }
-        let log = dir.join("events.jsonl");
-        if log.try_exists()? {
-            games.extend(events::read(
-                BufReader::new(fs::File::open(log)?),
-                remaining,
-            )?);
-        }
-        if games.len() == openings.len() * 2 {
-            return Ok(games);
-        }
-        if fresh {
-            return Err("incomplete benchmark, use experiment resume".into());
-        }
-    }
-    unreachable!()
-}
-
-fn run_match(root: &Path, dir: &Path, protocol: &Protocol, pairs: usize) -> Result<()> {
+fn play(root: &Path, protocol: &Protocol) -> Result<Vec<Game>> {
     let opponent = &protocol.stockfish;
-    let mut console = fs::File::create(dir.join("console.log"))?;
-    let mut child = Command::new(root.join("fastchess"))
-        .current_dir(dir)
-        .arg("-engine")
-        .arg(format!("cmd={}/ce5", root.display()))
-        .arg("name=CE5")
-        .arg(format!(
-            "args=uci {0}/checkpoint --config {0}/engine.toml",
-            root.display()
-        ))
+    let mut command = fastchess::command(root);
+    fastchess::engine(
+        &mut command,
+        root,
+        "CE5",
+        &root.join("engine.toml"),
+        chess_config::DeviceConfig::Cuda,
+    );
+    command
         .arg("-engine")
         .arg(format!("cmd={}/stockfish", root.display()))
         .arg("name=Stockfish")
         .arg(format!("option.Threads={}", opponent.threads))
         .arg(format!("option.Hash={}", opponent.hash_mb))
         .arg("option.UCI_LimitStrength=true")
-        .arg(format!("option.UCI_Elo={}", opponent.uci_elo))
-        .args(["-each", "proto=uci"])
-        .arg(format!("tc={}", protocol.clock.tc()))
-        .arg("-rounds")
-        .arg(pairs.to_string())
-        .args([
-            "-games",
-            "2",
-            "-repeat",
-            "-concurrency",
-            "1",
-            "-openings",
-            "file=openings.epd",
-            "format=epd",
-            "order=sequential",
-            "-pgnout",
-            "file=games.pgn",
-            "nodes=true",
-            "nps=true",
-            "timeleft=true",
-            "-events",
-            "file=events.jsonl",
-            "-log",
-            "file=engine.log",
-            "engine=true",
-            "level=trace",
-            "-autosaveinterval",
-            "0",
-            "-recover",
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(console.try_clone()?)
-        .spawn()?;
-    for line in BufReader::new(child.stdout.take().unwrap()).lines() {
-        let line = line?;
-        writeln!(console, "{line}")?;
-        if line.starts_with("Finished game") {
-            println!("{line}");
-        }
+        .arg(format!("option.UCI_Elo={}", opponent.uci_elo));
+    fastchess::play(
+        &command,
+        root,
+        protocol.clock,
+        ["CE5", "Stockfish"],
+        protocol.pairs.get(),
+        protocol.pairs.get(),
+        |_| Ok(true),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires CUDA, current checkpoint, book and mise tools"]
+    fn play_one_external_pair() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        let mut protocol = Protocol::from_repo_file("benchmark.toml")?;
+        protocol.pairs = NonZeroUsize::MIN;
+        protocol.clock = toml::from_str("initial_ms=1000\nincrement_ms=10")?;
+        let options = Options::from_repo_file("eval-model.toml")?;
+        fastchess::freeze(
+            root,
+            &options.baseline_dir,
+            chess_config::DeviceConfig::Cuda,
+        )?;
+        fs::copy(
+            binary("stockfish-linux-x86-64-universal")?,
+            root.join("stockfish"),
+        )?;
+        fs::copy(
+            chess_config::repo_config_path("engine.toml"),
+            root.join("engine.toml"),
+        )?;
+        let openings = chess_opening_book::load(&protocol.opening_book, 1, 145)?;
+        fs::write(root.join("openings.epd"), openings.join("\n"))?;
+        let games = play(root, &protocol)?;
+        let summary = events::summarize(&games, protocol.stockfish.uci_elo);
+        assert_eq!(summary.pairs, 1);
+        assert!(summary.visits_per_move > 0.);
+        assert_eq!(summary.crashes, [0; 2]);
+        assert_eq!(summary.illegal_moves, [0; 2]);
+        Ok(())
     }
-    if !child.wait()?.success() {
-        return Err(format!("fastchess failed, see {}/console.log", dir.display()).into());
-    }
-    Ok(())
 }

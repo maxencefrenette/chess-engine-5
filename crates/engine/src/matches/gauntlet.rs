@@ -113,11 +113,12 @@ impl Gauntlet {
         println!("Candidate\tPairs\tW/D/L\tCandidate visits\tnElo (95% CI)");
         for (name, result) in results {
             let [w, d, l] = result.wdl;
+            let [low, high] = result.candidate_visits.expect("batched visit limits");
             println!(
                 "{name}\t{}\t{w}/{d}/{l}\t{}–{}\t{}",
                 result.counts.iter().sum::<u64>(),
-                result.candidate_visits[0],
-                result.candidate_visits[1],
+                low,
+                high,
                 nelo_summary(result.counts, None)
             );
         }

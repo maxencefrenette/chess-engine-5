@@ -198,7 +198,7 @@ fn uci(
         None => Options::from_repo_file("eval-model.toml")?.baseline_dir,
     };
     let engine: EngineConfig = config.load(&repo_config_path("engine.toml"))?;
-    Ok(chess_engine::uci::run(&model, device, engine.search)?)
+    Ok(chess_engine::uci::run(&model, device, engine)?)
 }
 
 fn search(

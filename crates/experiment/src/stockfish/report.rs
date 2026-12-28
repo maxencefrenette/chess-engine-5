@@ -183,7 +183,10 @@ mod tests {
             results.save(&dir)
         };
         save("2026.10.04", &plan, &results)?; // unfinished
-        let games = [events::Game::default(), events::Game::default()];
+        let games = [
+            crate::fastchess::Game::default(),
+            crate::fastchess::Game::default(),
+        ];
         let mut summary = events::summarize(&games, 2400);
         summary.nelo = Some(10.);
         summary.ci95 = Some([-10., 30.]);

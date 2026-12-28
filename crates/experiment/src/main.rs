@@ -20,12 +20,14 @@ use clap::Parser;
 use serde::{Deserialize, Serialize};
 
 mod allocation;
+mod fastchess;
 mod folders;
 mod plan;
 mod promote;
 mod recipe;
 mod stockfish;
 mod sweep;
+mod timed;
 use plan::{Experiment, Snapshot};
 use recipe::ExperimentKind;
 
@@ -47,6 +49,10 @@ enum Cli {
     /// Change visits under treatment.datagen.sources.NAME. A zero proportion drops that source.
     /// For a matched-seed comparison of existing and fresh data use only kind = "data_refresh".
     ///
+    /// For timed UCI matches, add clock = { initial_ms = 3000, increment_ms = 30 }
+    /// above the tables. Both sides use the deployed checkpoint. Set treatment.search,
+    /// treatment.uci.batch_size or treatment.uci.time_management. Use gauntlet for sweeps.
+    ///
     /// To screen named variants add screening = { mode = "loss" } or
     /// screening = { mode = "gauntlet", pairs = 250 } above the tables.
     /// Set require_gain = true inside screening to require a win over the control.
@@ -57,6 +63,10 @@ enum Cli {
         /// Start with a two-variant sweep template.
         #[arg(long)]
         sweep: bool,
+        /// Compare search or UCI settings at 3+0.03 with fastchess.
+        /// Edit the shared clock in milliseconds before running.
+        #[arg(long)]
+        timed: bool,
     },
     /// Run a plan by short name or full dated folder name.
     Run {
@@ -102,7 +112,7 @@ impl Benchmarks {
         let [a, b] = paths.map(|p| ModelEvaluator::load(&p, run.device));
         let inference = benchmark::inference(
             &settings.eval,
-            &settings.search[0],
+            &settings.engine[0].search,
             [&a?, &b?],
             Duration::from_millis(40 * multiplier),
         )?;
@@ -150,6 +160,7 @@ struct Results {
     control: Option<TrainingResult>,
     treatment: Option<TrainingResult>,
     comparison: Option<MatchResult>,
+    timed: Option<timed::Stats>,
     successor: Option<TrainingResult>,
     successor_check: Option<MatchResult>,
 }
@@ -167,6 +178,7 @@ impl Results {
             control: None,
             treatment: None,
             comparison: None,
+            timed: None,
             successor: None,
             successor_check: None,
         }
@@ -345,7 +357,32 @@ impl Results {
         Ok((baseline, candidate, seconds))
     }
 
-    fn run(&mut self, folder: &Path, mut plan: Experiment) -> Result<()> {
+    fn compare(
+        &mut self,
+        root: &Path,
+        plan: &Experiment,
+        paths: [&Path; 2],
+        mode: Mode,
+    ) -> Result<()> {
+        self.comparison = Some(if let Some(clock) = plan.clock {
+            let (result, stats) =
+                timed::play(root, &self.artifacts, plan, clock, mode, self.runtime)?;
+            self.timed = Some(stats);
+            result
+        } else {
+            compare(
+                &plan.eval,
+                paths,
+                plan.engine.map(|e| e.search),
+                mode,
+                self.visit_ratio(),
+                self.runtime,
+            )?
+        });
+        Ok(())
+    }
+
+    fn run(&mut self, folder: &Path, root: &Path, mut plan: Experiment) -> Result<()> {
         let (baseline, candidate, seconds) = self.prepare(
             folder,
             &mut plan,
@@ -358,14 +395,7 @@ impl Results {
                 ExperimentKind::Ablation => Mode::NonRegression,
                 ExperimentKind::DataRefresh => Mode::DataRefresh,
             };
-            self.comparison = Some(compare(
-                &plan.eval,
-                [&baseline, &candidate],
-                plan.search,
-                mode,
-                self.visit_ratio(),
-                self.runtime,
-            )?);
+            self.compare(root, &plan, [&baseline, &candidate], mode)?;
             self.save(folder)?;
         }
         if !self.completed() {
@@ -385,7 +415,7 @@ impl Results {
             self.successor_check = Some(compare(
                 &plan.eval,
                 [&candidate, &self.artifacts.join("successor")],
-                [plan.search[1]; 2],
+                [plan.engine[1].search; 2],
                 Mode::NonRegression,
                 1.,
                 RunArgs {
@@ -486,19 +516,19 @@ fn start(folder: &Path, artifacts: PathBuf, root: &Path, run: RunArgs) -> Result
             snapshot,
         })?,
     )?;
-    let mut results = Results::new(run, artifacts, &plan);
+    let mut results = Results::new(run, artifacts.clone(), &plan);
     results.save(folder)?;
-    execute(folder, &mut results, plan)
+    execute(folder, &artifacts, &mut results, plan)
 }
 
-fn execute(folder: &Path, results: &mut Results, plan: Experiment) -> Result<()> {
+fn execute(folder: &Path, root: &Path, results: &mut Results, plan: Experiment) -> Result<()> {
     println!(
         "Experiment {}, seed {}, artifacts {}",
         folder.display(),
         results.runtime.seed,
         results.artifacts.display()
     );
-    results.run(folder, plan)
+    results.run(folder, root, plan)
 }
 
 fn lock(artifacts: &Path) -> Result<fs::File> {
@@ -559,7 +589,7 @@ fn existing(folder: &Path, artifacts: &Path, action: Action<'_>) -> Result<()> {
     if promote {
         promote::apply(&config_root(), folder, &snapshot, &results, plan)
     } else {
-        execute(folder, &mut results, plan)
+        execute(folder, artifacts, &mut results, plan)
     }
 }
 
@@ -569,8 +599,8 @@ fn main() -> Result<()> {
         Cli::Benchmark { seed } => {
             stockfish::start(seed.unwrap_or_else(|| rand::random_range(0..=i64::MAX as u64)))
         }
-        Cli::New { name, sweep } => {
-            println!("{}", folders::create(name, *sweep)?.display());
+        Cli::New { name, sweep, timed } => {
+            println!("{}", folders::create(name, *sweep, *timed)?.display());
             Ok(())
         }
         Cli::Run { name, run } => {

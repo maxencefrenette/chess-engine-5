@@ -40,8 +40,27 @@ pub fn slug(name: &str) -> std::result::Result<String, String> {
     Ok(clean)
 }
 
-pub fn create(name: &str, sweep: bool) -> Result<PathBuf> {
-    create_plan(name, if sweep { SWEEP } else { TEMPLATE })
+pub fn create(name: &str, sweep: bool, timed: bool) -> Result<PathBuf> {
+    if !timed {
+        return create_plan(name, if sweep { SWEEP } else { TEMPLATE });
+    }
+    let arms = if sweep {
+        r#"screening = { mode = "gauntlet", pairs = 100 }
+
+[variants.small.uci]
+batch_size = 8
+
+[variants.large.uci]
+batch_size = 16"#
+    } else {
+        "[treatment.uci]\nbatch_size = 8"
+    };
+    create_plan(
+        name,
+        &format!(
+            "kind = \"improvement\"\nclock = {{ initial_ms = 3000, increment_ms = 30 }}\n{arms}\n"
+        ),
+    )
 }
 
 pub fn create_plan(name: &str, template: &str) -> Result<PathBuf> {

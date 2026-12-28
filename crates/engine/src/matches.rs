@@ -15,7 +15,7 @@ mod score;
 mod search;
 
 use openings::{Opening, scaled_visits};
-use score::MatchScore;
+pub use score::MatchScore;
 use search::{Group, Work};
 
 pub enum Mode {
@@ -37,7 +37,7 @@ struct SprtPresets {
 #[chess_config::toml_config]
 pub struct Options {
     pub baseline_dir: PathBuf,
-    opening_book: String,
+    pub opening_book: String,
     #[range(min = 0.0)]
     pub loss_stddev: f64,
     #[range(min = 0.0)]
@@ -81,7 +81,7 @@ pub struct MatchResult {
     pub ci95: Option<[f64; 2]>,
     wdl: [u64; 3],
     counts: [u64; 5],
-    candidate_visits: [NonZeroU32; 2],
+    candidate_visits: Option<[NonZeroU32; 2]>,
 }
 
 fn play(
@@ -172,7 +172,10 @@ fn play_at_ratio(
         },
     )?;
     work.get_mut().unwrap().score_ready_pairs(&mut score)?;
-    score.finish(max_batches, candidate_visits)
+    let mut result = score.finish()?;
+    println!("largest inference batches (baseline/candidate)={max_batches:?}");
+    result.candidate_visits = Some(candidate_visits);
+    Ok(result)
 }
 
 #[cfg(test)]

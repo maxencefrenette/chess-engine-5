@@ -6,3 +6,12 @@ reuse_subtree = true
 first_play = { mode = "parent", reduction = 0.13, root_reduction = 0.30 }
 pending_value = { mode = "loss", amount = 1.0 }
 policy_temperature = 2.0
+
+[uci]
+batch_size = 4
+
+[uci.time_management]
+overhead_ms = 20
+base_fraction = 0.014
+ply_fraction = 0.00049
+increment_multiplier = 1.5

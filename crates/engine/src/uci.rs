@@ -5,7 +5,7 @@ use crate::{
     chess::{Color, Game, Move},
     mcts::Search,
     model_evaluator::ModelEvaluator,
-    settings::SearchSettings,
+    settings::{EngineConfig, SearchSettings},
 };
 use chess_config::DeviceConfig;
 use clock::Limits;
@@ -17,9 +17,8 @@ use std::{
     time::Instant,
 };
 
-const BATCH: usize = 4;
-
-pub fn run(path: &Path, device: DeviceConfig, settings: SearchSettings) -> io::Result<()> {
+pub fn run(path: &Path, device: DeviceConfig, engine: EngineConfig) -> io::Result<()> {
+    let batch = usize::from(engine.uci.batch_size.get());
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         for line in io::stdin().lock().lines().map_while(Result::ok) {
@@ -31,8 +30,13 @@ pub fn run(path: &Path, device: DeviceConfig, settings: SearchSettings) -> io::R
     let model = ModelEvaluator::load(path, device)?;
     let mut session = Session::new();
     // Compile CUDA kernels and capture the usual batch shapes before readyok.
-    for count in [1, 2, BATCH] {
-        session.step(&model, &settings, count, u32::MAX)?;
+    let mut count = 1;
+    loop {
+        session.step(&model, &engine.search, count, u32::MAX)?;
+        if count == batch {
+            break;
+        }
+        count = (count * 2).min(batch);
     }
     session = Session::new();
     while let Ok(line) = rx.recv() {
@@ -42,13 +46,18 @@ pub fn run(path: &Path, device: DeviceConfig, settings: SearchSettings) -> io::R
             ["isready"] => println!("readyok"),
             ["ucinewgame"] => session = Session::new(),
             ["position", args @ ..] => {
-                if let Err(message) = session.position(args, settings.reuse_subtree) {
+                if let Err(message) = session.position(args, engine.search.reuse_subtree) {
                     println!("info string {message}");
                 }
             }
-            ["go", args @ ..] => match Limits::parse(args, session.game.turn(), session.ply) {
+            ["go", args @ ..] => match Limits::parse(
+                args,
+                session.game.turn(),
+                session.ply,
+                engine.uci.time_management,
+            ) {
                 Ok(limits) => {
-                    if !session.think(&model, &settings, limits, &rx)? {
+                    if !session.think(&model, &engine, limits, &rx)? {
                         break;
                     }
                 }
@@ -137,7 +146,11 @@ impl Session {
         limit: u32,
     ) -> io::Result<()> {
         // Even an entirely terminal subtree must give control back to the clock.
-        let ceiling = limit.min(self.search.committed_visits().saturating_add(32));
+        let ceiling = limit.min(
+            self.search
+                .committed_visits()
+                .saturating_add(32.max(batch as u32)),
+        );
         let mut leaves = Vec::with_capacity(batch);
         self.search.collect_leaves(
             &self.game,
@@ -162,11 +175,13 @@ impl Session {
     fn think(
         &mut self,
         model: &ModelEvaluator,
-        settings: &SearchSettings,
+        engine: &EngineConfig,
         limits: Limits,
         rx: &Receiver<String>,
     ) -> io::Result<bool> {
         let start = Instant::now();
+        let settings = &engine.search;
+        let batch = usize::from(engine.uci.batch_size.get());
         let legal = self.game.legal_moves();
         if self.game.outcome_with_moves(&legal).is_some() {
             println!("bestmove 0000");
@@ -191,7 +206,7 @@ impl Session {
                 }
                 Err(_) => {}
             }
-            self.step(model, settings, BATCH, limit)?;
+            self.step(model, settings, batch, limit)?;
         }
         let visits = self.search.committed_visits();
         let (best, q) = if visits > 0 {

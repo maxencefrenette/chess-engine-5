@@ -1,6 +1,6 @@
 use crate::{
     Action, Experiment, ExperimentKind, Frozen, Mode, Result, Results, Snapshot, TrainingResult,
-    atomic, compare, config_root, execute, lock, promote,
+    atomic, config_root, execute, fastchess::Clock, lock, promote,
 };
 use chess_config::{Compare, RunArgs, Sources};
 use serde::{Deserialize, Serialize};
@@ -30,6 +30,7 @@ enum Screening {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Spec {
+    clock: Option<Clock>,
     kind: ExperimentKind,
     screening: Screening,
     treatment: Option<Table>,
@@ -58,7 +59,8 @@ fn overlay(base: &mut Table, patch: &Table) {
 
 impl Spec {
     fn check_extension(&self, old: &Self) -> Result<()> {
-        if self.kind != old.kind
+        if self.clock != old.clock
+            || self.kind != old.kind
             || self.screening != old.screening
             || self.treatment != old.treatment
             || !self
@@ -90,7 +92,7 @@ impl Spec {
             }
             let mut fields = self.treatment.clone().unwrap_or_default();
             overlay(&mut fields, patch);
-            let plan = Experiment::from_fields(snapshot, self.kind, fields)
+            let plan = Experiment::from_fields(snapshot, self.kind, fields, self.clock)
                 .map_err(|e| format!("variant {name}: {e}"))?;
             self.validate(&plan, plans.values().next())
                 .map_err(|e| format!("variant {name}: {e}"))?;
@@ -273,14 +275,7 @@ fn screen_arm(
     let (baseline, candidate, _) = results.prepare(dir, plan, root, pool)?;
     if let Screening::Gauntlet { pairs, .. } = screening {
         plan.eval.max_pairs = pairs.get();
-        results.comparison = Some(compare(
-            &plan.eval,
-            [&baseline, &candidate],
-            plan.search,
-            Mode::Fixed,
-            results.visit_ratio(),
-            results.runtime,
-        )?);
+        results.compare(root, plan, [&baseline, &candidate], Mode::Fixed)?;
     }
     results.save(dir)
 }
@@ -427,7 +422,7 @@ pub fn existing(folder: &Path, root: &Path, mut frozen: Frozen, action: Action<'
         Err("experiment already completed".into())
     } else {
         results.save(&dir)?;
-        execute(&dir, results, plan)
+        execute(&dir, root, results, plan)
     };
     summary.save(folder)?;
     outcome
@@ -520,6 +515,7 @@ mod tests {
         extended.check_extension(&original)?;
         assert!(original.check_extension(&extended).is_err());
         for change in [
+            format!("clock={{initial_ms=3000,increment_ms=30}}\n{LOSS}"),
             LOSS.replace("0.0011", "0.0004"),
             LOSS.replace("layers=3", "layers=4"),
             LOSS.replace("true", "false"),

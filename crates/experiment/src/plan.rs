@@ -1,13 +1,10 @@
 use crate::{
     Result, allocation,
+    fastchess::Clock,
     recipe::{self, ExperimentKind},
 };
 use chess_config::Effects;
-use chess_engine::{
-    matches::Options,
-    self_play,
-    settings::{EngineConfig, SearchSettings},
-};
+use chess_engine::{matches::Options, self_play, settings::EngineConfig};
 use chess_trainer::Recipe;
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path};
@@ -37,8 +34,14 @@ impl Snapshot {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Plan {
-    Improvement { treatment: Table },
-    Ablation { treatment: Table },
+    Improvement {
+        treatment: Table,
+        clock: Option<Clock>,
+    },
+    Ablation {
+        treatment: Table,
+        clock: Option<Clock>,
+    },
     DataRefresh {},
 }
 
@@ -48,7 +51,8 @@ pub struct Experiment {
     pub candidate: Recipe,
     pub effects: Effects,
     pub eval: Options,
-    pub search: [SearchSettings; 2],
+    pub engine: [EngineConfig; 2],
+    pub clock: Option<Clock>,
     pub datagen: [self_play::Config; 2],
     pub fresh: bool,
     pub mix_changed: bool,
@@ -68,28 +72,41 @@ fn patch<T: Serialize + serde::de::DeserializeOwned>(base: &T, change: toml::Val
 
 impl Experiment {
     pub fn resolve(snapshot: &Snapshot) -> Result<Self> {
-        let (kind, fields) = match toml::from_str(&snapshot.plan)? {
-            Plan::Improvement { treatment } => (ExperimentKind::Improvement, treatment),
-            Plan::Ablation { treatment } => (ExperimentKind::Ablation, treatment),
-            Plan::DataRefresh {} => (ExperimentKind::DataRefresh, Table::new()),
+        let (kind, fields, clock) = match toml::from_str(&snapshot.plan)? {
+            Plan::Improvement { treatment, clock } => {
+                (ExperimentKind::Improvement, treatment, clock)
+            }
+            Plan::Ablation { treatment, clock } => (ExperimentKind::Ablation, treatment, clock),
+            Plan::DataRefresh {} => (ExperimentKind::DataRefresh, Table::new(), None),
         };
-        Self::from_fields(snapshot, kind, fields)
+        Self::from_fields(snapshot, kind, fields, clock)
     }
 
     pub fn from_fields(
         snapshot: &Snapshot,
         kind: ExperimentKind,
         mut fields: Table,
+        clock: Option<Clock>,
     ) -> Result<Self> {
         let control: Recipe = toml::from_str(&snapshot.model)?;
         control.training.validate_sources()?;
         let eval: Options = toml::from_str(&snapshot.eval)?;
-        let search = toml::from_str::<EngineConfig>(&snapshot.engine)?.search;
+        let engine: EngineConfig = toml::from_str(&snapshot.engine)?;
         let datagen: self_play::Config = toml::from_str(&snapshot.datagen)?;
-        let candidate_search = fields
-            .remove("search")
-            .map(|v| patch(&search, v))
-            .transpose()?;
+        if fields.contains_key("uci") && clock.is_none() {
+            return Err("UCI treatments require a shared clock".into());
+        }
+        let mut treatment = engine;
+        let search_changed = fields.contains_key("search") || fields.contains_key("uci");
+        if let Some(value) = fields.remove("search") {
+            treatment.search = patch(&engine.search, value)?;
+        }
+        if let Some(value) = fields.remove("uci") {
+            treatment.uci = patch(&engine.uci, value)?;
+        }
+        if clock.is_some() && !fields.is_empty() {
+            return Err("timed matches only support search and UCI changes".into());
+        }
         let generation = fields.remove("datagen");
         let fresh = generation.is_some() || kind == ExperimentKind::DataRefresh;
         let mut candidate_datagen = if let Some(change) = generation {
@@ -126,7 +143,7 @@ impl Experiment {
                 allocation::generation_sources(&candidate_datagen, &candidate)?;
         }
         effects.training |= fresh || mix_changed;
-        if !effects.training && !effects.inference && candidate_search.is_none() {
+        if !effects.training && !effects.inference && !search_changed {
             return Err("treatment is identical to the baseline".into());
         }
         Ok(Self {
@@ -135,8 +152,9 @@ impl Experiment {
             candidate,
             effects,
             eval,
-            search_changed: candidate_search.is_some(),
-            search: [search, candidate_search.unwrap_or(search)],
+            search_changed,
+            engine: [engine, treatment],
+            clock,
             datagen: [datagen, candidate_datagen],
             fresh,
             mix_changed,
@@ -158,10 +176,41 @@ mod tests {
     }
 
     #[test]
+    fn timed_search_uses_one_clock_and_one_checkpoint() -> Result<()> {
+        let clock = "clock={initial_ms=3000,increment_ms=30}";
+        let changes = "treatment.uci.batch_size=17\ntreatment.uci.time_management.base_fraction=0.031\ntreatment.search.exploration=1.91";
+        let plan = resolve(&format!("{clock}\n{changes}"))?;
+        assert!(plan.search_only());
+        assert_eq!(plan.clock.unwrap().tc(), "3+0.03");
+        let [a, b] = plan.engine;
+        assert_eq!(b.uci.batch_size.get(), 17);
+        assert_eq!(b.uci.time_management.base_fraction, 0.031);
+        assert_eq!(
+            a.uci.time_management.overhead_ms,
+            b.uci.time_management.overhead_ms
+        );
+        assert_eq!(b.search.exploration, 1.91);
+        assert!(resolve(changes).is_err());
+        for invalid in [
+            "treatment.uci.batch_size=0",
+            "treatment.uci.time_management.ply_fraction=-0.1",
+            "treatment.training.epochs=2.0",
+            "treatment.datagen.temperature=0.71",
+            "treatment.model.width=96",
+        ] {
+            assert!(
+                resolve(&format!("{clock}\n{invalid}")).is_err(),
+                "{invalid}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn choose_opponents_from_the_intervention() -> Result<()> {
         let search = resolve("treatment.search.exploration=1.91")?;
         assert!(search.search_only() && !search.fresh);
-        assert_eq!(search.search[1].exploration, 1.91);
+        assert_eq!(search.engine[1].search.exploration, 1.91);
         let training = resolve("treatment.training.value_loss_weight=0.74")?;
         assert!(training.effects.training && !training.fresh && !training.effects.inference);
         let combined = resolve(

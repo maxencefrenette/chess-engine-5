@@ -1,117 +1,5 @@
-//! Read fastchess's sequential event log. Only the complete prefix of game pairs counts.
-use crate::Result;
+use crate::fastchess::Game;
 use serde::{Deserialize, Serialize};
-use std::io::BufRead;
-
-#[derive(Deserialize)]
-#[serde(tag = "event", rename_all = "snake_case")]
-enum Event {
-    GameStarted {
-        game: usize,
-        white: String,
-        black: String,
-        start_fen: String,
-    },
-    Move {
-        engine: String,
-        nodes: Option<u64>,
-        time_ms: u64,
-        wtime: u64,
-        btime: u64,
-    },
-    GameFinished {
-        game: usize,
-        result: String,
-        termination: String,
-        plies: u64,
-    },
-    #[serde(other)]
-    Other,
-}
-
-#[derive(Default)]
-pub(super) struct Game {
-    score: usize,
-    termination: String,
-    plies: u64,
-    moves: u64,
-    nodes: u64,
-    elapsed_ms: u64,
-    remaining_ms: u64,
-}
-
-pub(super) fn read(mut log: impl BufRead, openings: &[&str]) -> Result<Vec<Game>> {
-    let mut games = Vec::new();
-    let mut current = None;
-    let mut line = String::new();
-    loop {
-        line.clear();
-        if log.read_line(&mut line)? == 0 || !line.ends_with('\n') {
-            break; // A killed process can leave a partial last record.
-        }
-        let white = games.len().is_multiple_of(2);
-        match serde_json::from_str(&line)? {
-            Event::GameStarted {
-                game,
-                white: w,
-                black: b,
-                start_fen,
-            } => {
-                let names = if white {
-                    ("CE5", "Stockfish")
-                } else {
-                    ("Stockfish", "CE5")
-                };
-                if current.is_some()
-                    || game != games.len() + 1
-                    || (w.as_str(), b.as_str()) != names
-                    || openings.get(games.len() / 2).copied() != Some(&start_fen)
-                {
-                    return Err(format!("unexpected game, colors or opening in game {game}").into());
-                }
-                current = Some(Game::default());
-            }
-            Event::Move {
-                engine,
-                nodes,
-                time_ms,
-                wtime,
-                btime,
-            } if engine == "CE5" => {
-                let g = current.as_mut().ok_or("move outside game")?;
-                g.moves += 1;
-                g.elapsed_ms += time_ms;
-                g.remaining_ms = if white { wtime } else { btime };
-                g.nodes += nodes.unwrap_or(0);
-            }
-            Event::GameFinished { termination, .. } if termination == "interrupted" => break,
-            Event::GameFinished {
-                game,
-                result,
-                termination,
-                plies,
-            } => {
-                if game != games.len() + 1 {
-                    return Err("out-of-order game result".into());
-                }
-                let mut g = current.take().ok_or("result outside game")?;
-                let points = match result.as_str() {
-                    "1-0" => 2,
-                    "0-1" => 0,
-                    "1/2-1/2" => 1,
-                    _ => return Err(format!("unknown game result {result}").into()),
-                };
-                g.score = if white { points } else { 2 - points };
-                g.plies = plies;
-                g.termination = termination;
-                games.push(g);
-            }
-            _ => {}
-        }
-    }
-    games.truncate(games.len() / 2 * 2);
-    Ok(games)
-}
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Summary {
@@ -136,20 +24,11 @@ pub(super) struct Summary {
 pub(super) fn summarize(games: &[Game], level: u16) -> Summary {
     let mut wdl = [0; 3];
     let mut counts = [0; 5];
-    let mut time_forfeits = [0; 2];
-    let mut crashes = [0; 2];
-    let mut illegal_moves = [0; 2];
+    let stats = crate::fastchess::stats(games);
     for pair in games.chunks_exact(2) {
         counts[pair[0].score + pair[1].score] += 1;
         for game in pair {
             wdl[2 - game.score] += 1;
-            let loser = usize::from(game.score == 2); // CE5, Stockfish
-            match game.termination.as_str() {
-                "time_forfeit" => time_forfeits[loser] += 1,
-                "disconnect" | "stall" => crashes[loser] += 1,
-                "illegal_move" => illegal_moves[loser] += 1,
-                _ => {}
-            }
         }
     }
     let estimate = chess_engine::matches::fixed_score(counts);
@@ -163,7 +42,7 @@ pub(super) fn summarize(games: &[Game], level: u16) -> Summary {
         .map(|s| s.score_interval.map(rating))
         .filter(|limits| limits.iter().all(|v| v.is_finite()));
     let sum = |f: fn(&Game) -> u64| games.iter().map(f).sum::<u64>() as f64;
-    let visits = sum(|g| g.nodes);
+    let visits = stats[0].nodes as f64;
     Summary {
         pairs: games.len() / 2,
         wdl,
@@ -174,18 +53,19 @@ pub(super) fn summarize(games: &[Game], level: u16) -> Summary {
         stockfish_equivalent: proxy.is_finite().then_some(proxy),
         stockfish_equivalent_ci95,
         mean_game_plies: sum(|g| g.plies) / n,
-        visits_per_move: visits / sum(|g| g.moves).max(1.),
-        visits_per_second: visits * 1000. / sum(|g| g.elapsed_ms).max(1.),
-        mean_final_clock_ms: sum(|g| g.remaining_ms) / n,
-        time_forfeits,
-        crashes,
-        illegal_moves,
+        visits_per_move: visits / stats[0].moves.max(1) as f64,
+        visits_per_second: visits * 1000. / stats[0].elapsed_ms.max(1) as f64,
+        mean_final_clock_ms: sum(|g| g.players[0].remaining_ms) / n,
+        time_forfeits: stats.each_ref().map(|s| s.time_forfeits),
+        crashes: stats.each_ref().map(|s| s.crashes),
+        illegal_moves: stats.each_ref().map(|s| s.illegal_moves),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Result, fastchess::read};
 
     #[test]
     fn the_rating_proxy_uses_score_and_preserves_pairing() {
@@ -222,7 +102,7 @@ mod tests {
 {"event":"game_started","game":3,"white":"CE5","black":"Stockfish","start_fen":"B"}
 {"event":"game_finished","game":3,"result":"0-1","termination":"normal","plies":9}
 {"event":"game_st"#;
-        let games = read(&log[..], &["A", "B"])?;
+        let games = read(&log[..], &["A", "B"], ["CE5", "Stockfish"])?;
         let stats = summarize(&games, 2400);
         assert_eq!(stats.wdl, [2, 0, 0]);
         assert_eq!(stats.counts, [0, 0, 0, 0, 1]);
@@ -230,7 +110,7 @@ mod tests {
         assert_eq!(stats.visits_per_second, 5000.);
         assert_eq!(stats.mean_final_clock_ms, 50.);
         assert!(stats.nelo.is_none() && stats.stockfish_equivalent.is_none());
-        assert!(read(&log[..], &["B", "A"]).is_err());
+        assert!(read(&log[..], &["B", "A"], ["CE5", "Stockfish"]).is_err());
         Ok(())
     }
 }

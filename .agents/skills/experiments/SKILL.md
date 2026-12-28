@@ -24,11 +24,14 @@ Screen named variants together. Use held-out loss only when evaluation data, tar
 
 Append variants before confirmation if needed. Review the results and manually confirm one variant with a fresh seed. A failed confirmation ends the sweep.
 
+## Timed search
+
+Use `experiment new NAME --timed` for UCI batch size, time management, or search under a clock. Screen with timed gauntlets, then confirm with the usual SPRT.
+
 ## Outside the runner
 
 * For behavior-preserving speedups, demonstrate correctness and benchmark the speedup.
 * For measurement changes, explain how they improve nElo gains per day, cite relevant evidence and establish a new baseline if needed.
-* Time management requires timed games.
 
 ## Reports
 

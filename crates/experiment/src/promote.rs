@@ -18,12 +18,7 @@ pub fn apply(
     }
     let mut updates = Vec::new();
     if plan.search_changed {
-        updates.push((
-            "engine.toml",
-            toml::to_string_pretty(&chess_engine::settings::EngineConfig {
-                search: plan.search[1],
-            })?,
-        ));
+        updates.push(("engine.toml", toml::to_string_pretty(&plan.engine[1])?));
     }
     if !plan.search_only() {
         let candidate = results.artifacts.join("treatment");
@@ -64,6 +59,45 @@ mod tests {
         Ok(toml::from_str(
             "verdict='passed'\npairs=1\nwdl=[2,0,0]\ncounts=[0,0,0,0,1]\ncandidate_visits=[600,1000]",
         )?)
+    }
+
+    #[test]
+    fn timed_promotion_changes_only_engine_settings() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        let snapshot = test_snapshot(
+            "kind='improvement'\nclock={initial_ms=3000,increment_ms=30}\ntreatment.uci.batch_size=17",
+        )?;
+        for (name, text) in [
+            ("model", &snapshot.model),
+            ("datagen", &snapshot.datagen),
+            ("engine", &snapshot.engine),
+            ("eval-model", &snapshot.eval),
+            ("experiment", &snapshot.plan),
+        ] {
+            fs::write(dir.join(format!("{name}.toml")), text)?;
+        }
+        let plan = Experiment::resolve(&snapshot)?;
+        let expected = toml::Table::try_from(plan.engine[1])?;
+        let mut results = Results::new(
+            RunArgs {
+                seed: 17,
+                device: DeviceConfig::Cuda,
+            },
+            dir.to_owned(),
+            &plan,
+        );
+        results.comparison = Some(toml::from_str(
+            "verdict='passed'\npairs=1\nwdl=[2,0,0]\ncounts=[0,0,0,0,1]",
+        )?);
+        apply(dir, dir, &snapshot, &results, plan)?;
+        let next = Snapshot::read(dir, dir)?;
+        assert_eq!(next.model, snapshot.model);
+        assert_eq!(next.eval, snapshot.eval);
+        assert_eq!(next.datagen, snapshot.datagen);
+        let deployed: chess_engine::settings::EngineConfig = toml::from_str(&next.engine)?;
+        assert_eq!(toml::Table::try_from(deployed)?, expected);
+        Ok(())
     }
 
     #[test]

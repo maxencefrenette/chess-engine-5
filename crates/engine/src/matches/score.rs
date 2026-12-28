@@ -1,6 +1,6 @@
 use super::{MatchResult, Mode, Options, Verdict};
 use crate::sprt;
-use std::{io, num::NonZeroU32};
+use std::io;
 
 pub(super) fn nelo_summary(counts: [u64; 5], sprt: Option<&sprt::Config>) -> String {
     let method = if sprt.is_some() {
@@ -27,7 +27,7 @@ fn estimate(counts: [u64; 5], sprt: Option<&sprt::Config>) -> Option<sprt::Estim
 }
 
 #[derive(Default)]
-pub(super) struct MatchScore<'a> {
+pub struct MatchScore<'a> {
     sprt: Option<&'a sprt::Config>,
     pass_floor: u64,
     pairs: u64,
@@ -40,7 +40,7 @@ pub(super) struct MatchScore<'a> {
 }
 
 impl<'a> MatchScore<'a> {
-    pub(super) fn new(options: &'a Options, mode: Mode) -> io::Result<Self> {
+    pub fn new(options: &'a Options, mode: Mode) -> io::Result<Self> {
         let (sprt, pass_floor) = match mode {
             Mode::Gainer => (
                 Some(&options.sprt.gainer),
@@ -61,7 +61,7 @@ impl<'a> MatchScore<'a> {
         })
     }
 
-    pub(super) fn print_bounds(&self) {
+    pub fn print_bounds(&self) {
         if let Some(sprt) = self.sprt {
             println!(
                 "SPRT [{}, {}] nElo, alpha={} beta={}",
@@ -70,15 +70,19 @@ impl<'a> MatchScore<'a> {
         }
     }
 
-    pub(super) fn next_pair(&self) -> Option<u64> {
+    pub fn next_pair(&self) -> Option<u64> {
         (self.accepted.is_none() && self.pairs < self.max_pairs).then_some(self.pairs)
     }
 
-    pub(super) fn max_pairs(&self) -> u64 {
+    pub fn max_pairs(&self) -> u64 {
         self.max_pairs
     }
 
-    pub(super) fn record(&mut self, [first, second]: [usize; 2]) -> io::Result<()> {
+    /// Candidate points in half-points, first as White and then as Black.
+    pub fn record(&mut self, [first, second]: [usize; 2]) -> io::Result<()> {
+        if first > 2 || second > 2 || self.next_pair().is_none() {
+            return Err(io::Error::other("invalid or unexpected game pair"));
+        }
         self.counts[first + second] += 1;
         self.wdl[2 - first] += 1;
         self.wdl[2 - second] += 1;
@@ -115,15 +119,11 @@ impl<'a> MatchScore<'a> {
         Ok(())
     }
 
-    pub(super) fn finish(
-        self,
-        max_batches: [usize; 2],
-        candidate_visits: [NonZeroU32; 2],
-    ) -> io::Result<MatchResult> {
+    pub fn finish(self) -> io::Result<MatchResult> {
         if self.next_pair().is_some() {
             return Err(io::Error::other("match ended with incomplete game pairs"));
         }
-        println!("{}", self.summary(max_batches));
+        println!("{}", self.summary());
         let verdict = match self.accepted {
             Some(("H1", _)) => Verdict::Passed,
             Some(_) => Verdict::Failed,
@@ -139,7 +139,7 @@ impl<'a> MatchScore<'a> {
             ci95: estimate.map(|e| e.interval),
             wdl: self.wdl,
             counts: self.counts,
-            candidate_visits,
+            candidate_visits: None,
         })
     }
 
@@ -158,8 +158,8 @@ impl<'a> MatchScore<'a> {
         )
     }
 
-    pub(super) fn summary(&self, max_batches: [usize; 2]) -> String {
-        let status = if let Some((hypothesis, nelo)) = self.accepted {
+    pub(super) fn summary(&self) -> String {
+        if let Some((hypothesis, nelo)) = self.accepted {
             format!("accepted {hypothesis} ({nelo:+} nElo)")
         } else {
             let verdict = if let Some((pair, nelo)) = self.early_pass {
@@ -170,8 +170,7 @@ impl<'a> MatchScore<'a> {
                 "fixed match complete".into()
             };
             format!("{verdict}: {}", self.tally())
-        };
-        format!("{status}; largest inference batches (baseline/candidate)={max_batches:?}")
+        }
     }
 }
 

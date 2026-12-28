@@ -243,11 +243,11 @@ mod tests {
         assert_eq!(work.results.len(), 2);
         let counts = [5, 0, 0, 0, 1];
         assert!(options.sprt.gainer.llr(counts)? < options.sprt.gainer.boundaries().0);
-        assert!(score.summary([0; 2]).starts_with(&format!(
+        assert!(score.summary().starts_with(&format!(
             "accepted H1 (+20 nElo) at pair 1: pairs=6 candidate W/D/L=[2, 0, 10] nElo={}",
             nelo_summary(counts, None)
         )));
-        let result = score.finish([0; 2], [NonZeroU32::MIN; 2])?;
+        let result = score.finish()?;
         assert_eq!(result.counts, counts);
         Ok(())
     }
