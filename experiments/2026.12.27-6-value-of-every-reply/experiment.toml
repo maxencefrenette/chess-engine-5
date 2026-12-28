@@ -1,0 +1,17 @@
+kind = "improvement"
+screening = { mode = "gauntlet", pairs = 320, require_gain = true }
+
+[variants."0.25".search.root_move]
+blend = 0.25
+
+[variants."0.45".search.root_move]
+blend = 0.45
+
+[variants."0.60".search.root_move]
+blend = 0.60
+
+[variants."0.85".search.root_move]
+blend = 0.85
+
+[variants."1.00".search.root_move]
+blend = 1.00

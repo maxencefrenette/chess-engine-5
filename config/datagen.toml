@@ -1,24 +1,21 @@
-model = "/data/chess/chess-engine-5/models/2026.12.26-4-more-shallow-games-equal-exposure/treatment"
+model = "/data/chess/chess-engine-5/models/2026.12.28-1-two-layers-without-the-board-gate/treatment"
 games_per_shard = 500
 batch = 256
 leaves_per_game = 4
 search_threads = 2
 temperature = 0.5
+adjudication = { mode = "decisive", min_q = 0.985, plies = 4, play_out_every = 3 }
 book = "UHO_Lichess_4560_v1.epd"
 
 [sources.shallow]
 visits_per_move = 400
-total_games = 13733
-
-[sources.deep]
-visits_per_move = 800
-total_games = 6867
+total_games = 20600
 
 [search]
 root_move = { mode = "visits" }
 exploration = 1.4
 root_exploration = 1.4
 reuse_subtree = true
-first_play = { mode = "parent", reduction = 0.15 }
+first_play = { mode = "parent", reduction = 0.15, root_reduction = 0.15 }
 pending_value = { mode = "loss", amount = 1.0 }
 policy_temperature = 1.35

@@ -1,0 +1,4 @@
+kind = "ablation"
+
+[treatment.model.gate]
+mode = "disabled"

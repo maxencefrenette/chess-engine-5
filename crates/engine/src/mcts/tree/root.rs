@@ -4,32 +4,25 @@ use rand::Rng;
 use std::ops::Range;
 
 impl Tree {
-    /// Return the best eligible move and its value for the player to move.
+    /// Return the best visited move and its value for the player to move.
     /// Depth one ranks MCTS means. Each further ply blends in the best reply.
     fn negamax(
         &self,
         children: Range<usize>,
         depth: usize,
         blend: f32,
-        min_visit_fraction: f32,
         uncertainty: f32,
     ) -> Option<(usize, f32)> {
-        let leader_visits = self.nodes[children.clone()]
-            .iter()
-            .map(|n| n.visits)
-            .max()?;
-        let minimum = ((leader_visits as f32 * min_visit_fraction).ceil() as u32).max(1);
         children
             .rev()
-            .filter(|&i| self.nodes[i].visits >= minimum)
+            .filter(|&i| self.nodes[i].visits > 0)
             .map(|i| {
                 let node = &self.nodes[i];
                 let mut value = -node.value_sum / node.visits as f32;
                 if depth > 1
                     && blend > 0.
                     && let NodeState::Branch(replies) = &node.state
-                    && let Some((_, reply)) =
-                        self.negamax(replies.clone(), depth - 1, blend, min_visit_fraction, 0.0)
+                    && let Some((_, reply)) = self.negamax(replies.clone(), depth - 1, blend, 0.0)
                 {
                     value += blend * (-reply - value);
                 }
@@ -60,16 +53,9 @@ impl Tree {
             RootMove::Negamax {
                 depth,
                 blend,
-                min_visit_fraction,
                 uncertainty,
             } => self
-                .negamax(
-                    self.root_children(),
-                    depth.get(),
-                    blend,
-                    min_visit_fraction,
-                    uncertainty,
-                )
+                .negamax(self.root_children(), depth.get(), blend, uncertainty)
                 .map_or_else(most_visited, |(index, _)| index),
         };
         self.move_at(index)
@@ -142,11 +128,11 @@ mod tests {
     use crate::chess::Game;
     use std::num::NonZeroUsize;
     #[test]
-    fn highest_value_choice_requires_sufficient_visits() {
+    fn value_ranking_includes_every_visited_move() {
         let mut tree = Tree::new();
-        tree.nodes[0].state = NodeState::Branch(1..4);
-        tree.moves = Game::default().legal_moves()[..3].to_vec();
-        for (visits, value_sum) in [(20, 0.), (10, -5.), (1, -1.)] {
+        tree.nodes[0].state = NodeState::Branch(1..5);
+        tree.moves = Game::default().legal_moves()[..4].to_vec();
+        for (visits, value_sum) in [(20, 0.), (10, -5.), (1, -1.), (0, 0.)] {
             tree.nodes.push(Node {
                 visits,
                 value_sum,
@@ -154,17 +140,14 @@ mod tests {
             });
         }
         assert_eq!(tree.best_move(RootMove::Visits {}), tree.moves[0]);
-        for (min_visit_fraction, expected) in [(0.5, 1), (0.75, 0)] {
-            assert_eq!(
-                tree.best_move(RootMove::Negamax {
-                    depth: NonZeroUsize::MIN,
-                    blend: 0.7,
-                    min_visit_fraction,
-                    uncertainty: 0.0,
-                }),
-                tree.moves[expected]
-            );
-        }
+        assert_eq!(
+            tree.best_move(RootMove::Negamax {
+                depth: NonZeroUsize::MIN,
+                blend: 0.7,
+                uncertainty: 0.0,
+            }),
+            tree.moves[2]
+        );
     }
 
     #[test]
@@ -188,18 +171,11 @@ mod tests {
                 ..Node::default()
             });
         }
-        for (depth, blend, min_visit_fraction, expected) in [
-            (1, 0.7, 0.25, 0),
-            (2, 0.0, 0.25, 0),
-            (2, 0.7, 0.25, 1),
-            (2, 0.7, 0.75, 0),
-            (3, 0.7, 0.25, 0),
-        ] {
+        for (depth, blend, expected) in [(1, 0.7, 0), (2, 0.0, 0), (2, 0.7, 1), (3, 0.7, 0)] {
             assert_eq!(
                 tree.best_move(RootMove::Negamax {
                     depth: NonZeroUsize::new(depth).unwrap(),
                     blend,
-                    min_visit_fraction,
                     uncertainty: 0.0,
                 }),
                 tree.moves[expected]
@@ -224,9 +200,9 @@ mod tests {
             ],
             ..Tree::new()
         };
-        assert_eq!(tree.negamax(0..2, 1, 0.0, 0.25, 0.0).unwrap().0, 1);
-        assert_eq!(tree.negamax(0..2, 1, 0.0, 0.25, 1.0).unwrap().0, 0);
+        assert_eq!(tree.negamax(0..2, 1, 0.0, 0.0).unwrap().0, 1);
+        assert_eq!(tree.negamax(0..2, 1, 0.0, 1.0).unwrap().0, 0);
         tree.nodes[1].draw_sum = 18.75;
-        assert_eq!(tree.negamax(0..2, 1, 0.0, 0.25, 1.0).unwrap().0, 1);
+        assert_eq!(tree.negamax(0..2, 1, 0.0, 1.0).unwrap().0, 1);
     }
 }

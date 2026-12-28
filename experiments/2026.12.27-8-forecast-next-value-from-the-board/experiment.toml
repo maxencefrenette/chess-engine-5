@@ -1,0 +1,4 @@
+kind = "ablation"
+
+[treatment.training]
+condition_on_move = false

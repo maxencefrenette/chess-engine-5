@@ -22,11 +22,11 @@ Chess has a long and rich history of building on innovations from other engines.
 
 ### Root negamax blending
 
-A move can score well on average in MCTS even when the opponent has a strong reply. To account for that reply, the engine examines the first two plies of the completed search tree. At each position it considers moves with at least 15% as many visits as the most visited move there. It gives each root move’s mean value a 30% weight and the opponent’s best qualifying reply a 70% weight, reversing the reply’s sign to express both values from the same side. A move with no qualifying reply keeps its mean value. For final move selection, the engine applies a lower-confidence-bound heuristic to the blended scores, subtracting one estimated standard error of each move’s MCTS mean and playing the highest-ranked move.
+A move can score well on average in MCTS even when the opponent has a strong reply. To account for that reply, the engine examines the first two plies of the completed search tree. Every visited move is eligible at both plies. The engine gives each root move’s mean value a 30% weight and the opponent’s best searched reply a 70% weight, reversing the reply’s sign to express both values from the same side. A move with no visited reply keeps its mean value. For final move selection, the engine subtracts 2.1 estimated standard errors of each move’s MCTS mean from its blended score and plays the highest-ranked move.
 
-### Mixed-budget self-play
+### Self-play
 
-We select twice as many positions from 400-visit games as from 800-visit games. Training interleaves 15 passes over the 400-visit positions with 30 passes over the 800-visit positions. This [buys more distinct positions](experiments/2026.12.26-4-more-shallow-games-equal-exposure/) while keeping each source’s share of training examples near 50%.
+We [use 400 visits per move](experiments/2026.12.27-14-only-shallow-self-play/) and train for 20 epochs. We [end decided games early](experiments/2026.12.26-10-decided-self-play-games/) when four consecutive searches favor the same side with |Q| ≥ 0.985. Every third game runs to completion to keep full endgames in the training data.
 
 ## Improvement loop
 

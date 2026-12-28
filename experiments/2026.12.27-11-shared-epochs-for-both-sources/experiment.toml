@@ -1,0 +1,7 @@
+kind = "ablation"
+
+[treatment.training.sources.shallow]
+epochs = 20.0
+
+[treatment.training.sources.deep]
+epochs = 20.0

@@ -1,0 +1,4 @@
+kind = "ablation"
+
+[treatment.model]
+global_promotions = true

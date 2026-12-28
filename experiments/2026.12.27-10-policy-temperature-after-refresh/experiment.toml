@@ -1,0 +1,20 @@
+kind = "improvement"
+screening = { mode = "gauntlet", pairs = 280, require_gain = true }
+
+[variants."1.60".search]
+policy_temperature = 1.60
+
+[variants."1.80".search]
+policy_temperature = 1.80
+
+[variants."2.20".search]
+policy_temperature = 2.20
+
+[variants."2.50".search]
+policy_temperature = 2.50
+
+[variants."1.30".search]
+policy_temperature = 1.30
+
+[variants."1.45".search]
+policy_temperature = 1.45

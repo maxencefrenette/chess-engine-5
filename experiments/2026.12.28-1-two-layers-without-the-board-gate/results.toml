@@ -1,0 +1,113 @@
+device = "cuda"
+seed = 1186910040178392318
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "ablation"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.28-1-two-layers-without-the-board-gate"
+
+[effects]
+training = true
+inference = true
+changes_loss = false
+training_speed = true
+inference_speed = true
+
+[benchmark.training]
+control_seconds = 0.0000758433776819637
+treatment_seconds = 0.00007287118660662105
+ratio = 0.9608208681159267
+ci95 = [
+    0.9562162124015567,
+    0.9654476975332448,
+]
+
+[benchmark.inference]
+control_seconds = 0.0013950733403781984
+treatment_seconds = 0.0012983301144641002
+ratio = 0.9306535067208629
+ci95 = [
+    0.930235133040128,
+    0.9310720685653541,
+]
+
+[control]
+train_positions = 1187610
+positions_seen = 23752200
+optimizer_steps = 185580
+generation_seconds = 1789.20688021
+training_seconds = 1812.922130656
+budget_seconds = 3604.0667967870004
+test_policy_loss = 1.8249789056250454
+test_wdl_loss = 0.649058089975126
+test_loss = 2.4740369956001715
+
+[treatment]
+train_positions = 1210953
+positions_seen = 24219060
+optimizer_steps = 189220
+generation_seconds = 1824.235059834
+training_seconds = 1769.868106914
+budget_seconds = 3595.9523134339997
+test_policy_loss = 1.8344562712843433
+test_wdl_loss = 0.6503708081710802
+test_loss = 2.4848270794554237
+
+[comparison]
+verdict = "passed"
+pairs = 2150
+nElo = -4.278164023027664
+ci95 = [
+    -16.45241980231577,
+    6.930053381454246,
+]
+wdl = [
+    1392,
+    1498,
+    1410,
+]
+counts = [
+    191,
+    498,
+    798,
+    464,
+    199,
+]
+candidate_visits = [
+    645,
+    1075,
+]
+
+[successor]
+train_positions = 1250201
+positions_seen = 25004020
+optimizer_steps = 195360
+generation_seconds = 1772.093314107
+training_seconds = 1856.919309928
+budget_seconds = 3631.918287844
+test_policy_loss = 1.8348115665568658
+test_wdl_loss = 0.6434228670522207
+test_loss = 2.4782344336090865
+
+[successor_check]
+verdict = "passed"
+pairs = 670
+nElo = 7.720060165325392
+ci95 = [
+    -11.771298706174342,
+    26.80595824236462,
+]
+wdl = [
+    455,
+    461,
+    424,
+]
+counts = [
+    69,
+    128,
+    241,
+    167,
+    65,
+]
+candidate_visits = [
+    600,
+    1000,
+]

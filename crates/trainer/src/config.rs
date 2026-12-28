@@ -14,6 +14,9 @@ pub struct Recipe {
 #[derive(serde::Serialize, chess_config::Compare)]
 #[scope(training)]
 pub struct TrainingConfig {
+    #[range(min_exclusive = 0.0)]
+    #[effects(none)]
+    pub epochs: f64,
     #[effects(training_speed)]
     pub(crate) batch_size: NonZeroUsize,
     #[effects(nested)]
@@ -49,9 +52,6 @@ pub struct TrainingSource {
     #[effects(none)]
     #[range(min_exclusive = 0.0, max = 1.0)]
     pub proportion: f64,
-    #[range(min_exclusive = 0.0)]
-    #[effects(none)]
-    pub epochs: f64,
 }
 
 #[chess_config::toml_config]

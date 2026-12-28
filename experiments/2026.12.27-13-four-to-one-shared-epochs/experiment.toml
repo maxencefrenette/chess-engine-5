@@ -1,0 +1,7 @@
+kind = "improvement"
+
+[treatment.training.sources.shallow]
+proportion = 0.8
+
+[treatment.training.sources.deep]
+proportion = 0.2

@@ -1,4 +1,4 @@
-baseline_dir = "/data/chess/chess-engine-5/models/2026.12.26-4-more-shallow-games-equal-exposure/treatment"
+baseline_dir = "/data/chess/chess-engine-5/models/2026.12.28-1-two-layers-without-the-board-gate/treatment"
 opening_book = "UHO_Lichess_4560_v1.epd"
 batch = 256
 search_threads = 2

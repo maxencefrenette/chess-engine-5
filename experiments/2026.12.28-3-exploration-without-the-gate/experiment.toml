@@ -1,0 +1,8 @@
+kind = "improvement"
+screening = { mode = "gauntlet", pairs = 170, require_gain = true }
+
+[variants."0.50".search]
+exploration = 0.50
+
+[variants."0.80".search]
+exploration = 0.80

@@ -43,8 +43,8 @@ enum Cli {
     ///
     /// Set kind to "improvement" or "ablation". Override fields under treatment.model,
     /// treatment.training, treatment.inference, treatment.search or treatment.datagen.
-    /// Change visits under treatment.datagen.sources.NAME and epochs or proportions
-    /// under treatment.training.sources.NAME. A zero proportion drops that source.
+    /// Set epochs under treatment.training and proportions under treatment.training.sources.NAME.
+    /// Change visits under treatment.datagen.sources.NAME. A zero proportion drops that source.
     /// For a matched-seed comparison of existing and fresh data use only kind = "data_refresh".
     ///
     /// To screen named variants add screening = { mode = "loss" } or
@@ -600,6 +600,35 @@ fn test_snapshot(plan: &str) -> Result<Snapshot> {
 }
 
 #[cfg(test)]
+fn two_source_snapshot(plan: &str) -> Result<Snapshot> {
+    let mut snapshot = test_snapshot(plan)?;
+    let mut recipe: Recipe = toml::from_str(&snapshot.model)?;
+    let mut datagen: self_play::Config = toml::from_str(&snapshot.datagen)?;
+    recipe.training.evaluation_source = "deep".into();
+    recipe.training.sources.clear();
+    datagen.sources.clear();
+    for (name, visits) in [("shallow", 400u16), ("deep", 800)] {
+        recipe.training.sources.insert(
+            name.into(),
+            chess_trainer::TrainingSource {
+                dataset: name.into(),
+                proportion: 0.5,
+            },
+        );
+        datagen.sources.insert(
+            name.into(),
+            self_play::Source {
+                visits_per_move: visits.try_into()?,
+                total_games: 10.try_into()?,
+            },
+        );
+    }
+    snapshot.model = toml::to_string(&recipe)?;
+    snapshot.datagen = toml::to_string(&datagen)?;
+    Ok(snapshot)
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -806,11 +835,11 @@ mod tests {
         {
             let name = ["control", "treatment"][i];
             let config = &mut plan.datagen[i];
-            for (j, (key, source)) in recipe.training.sources.iter_mut().enumerate() {
+            recipe.training.epochs = 1.;
+            for (j, key) in recipe.training.sources.keys().enumerate() {
                 let pool = &mut config.sources[key];
                 pool.visits_per_move = (4 + j as u16).try_into()?;
                 pool.total_games = 6.try_into()?;
-                source.epochs = 1.;
             }
             results.generate(
                 tmp.path().join(format!("{name}-data")),

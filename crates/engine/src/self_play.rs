@@ -30,7 +30,54 @@ pub struct Config {
     search: SearchSettings,
     #[range(min = 0.0)]
     temperature: f64,
+    adjudication: Adjudication,
     book: String,
+}
+
+#[chess_config::toml_config]
+#[derive(serde::Serialize, Clone, Copy)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+enum Adjudication {
+    Disabled {},
+    Decisive {
+        #[range(min_exclusive = 0.0, max = 1.0)]
+        min_q: f32,
+        plies: NonZeroUsize,
+        play_out_every: NonZeroUsize,
+    },
+}
+
+impl Adjudication {
+    fn outcome(self, id: usize, positions: &[Position]) -> Option<Outcome> {
+        let Self::Decisive {
+            min_q,
+            plies,
+            play_out_every,
+        } = self
+        else {
+            return None;
+        };
+        // Preserve complete endgames without consuming the move sampler's RNG.
+        if id.is_multiple_of(play_out_every.get()) {
+            return None;
+        }
+        let start = positions.len().checked_sub(plies.get())?;
+        let mut scores = positions[start..].iter().map(|p| {
+            let [loss, _, win] = p.root_wdl();
+            if p.ply.is_multiple_of(2) {
+                win - loss
+            } else {
+                loss - win
+            }
+        });
+        if scores.clone().all(|q| q >= min_q) {
+            Some(Outcome::Win(Color::White))
+        } else if scores.all(|q| q <= -min_q) {
+            Some(Outcome::Win(Color::Black))
+        } else {
+            None
+        }
+    }
 }
 
 #[chess_config::toml_config]
@@ -130,7 +177,10 @@ impl ActiveGame {
             .expect("search produced an invalid training position"),
         );
         self.game.play_legal(played);
-        let outcome = self.game.outcome();
+        let outcome = self
+            .game
+            .outcome()
+            .or_else(|| config.adjudication.outcome(self.id, &self.positions));
         if outcome.is_none() {
             if config.search.reuse_subtree {
                 self.search.advance_root(played);
@@ -272,6 +322,7 @@ fn generate_source(
         "leaves_per_game": config.leaves_per_game.get(),
         "sampling": "chacha8-stream-per-game; temperature applied to root visits",
         "temperature": config.temperature,
+        "adjudication": config.adjudication,
     });
     let partial = dir.join("manifest.json.partial");
     fs::write(&partial, format!("{manifest:#}\n"))?;
@@ -283,6 +334,43 @@ fn generate_source(
 mod tests {
     use super::*;
     use chess_config::TomlConfig;
+
+    #[test]
+    fn early_stopping_requires_both_sides_to_agree_on_the_winner() -> Result<()> {
+        let rule = Adjudication::Decisive {
+            min_q: 0.985,
+            plies: 4.try_into()?,
+            play_out_every: 3.try_into()?,
+        };
+        let position = |ply, q| {
+            Position::new(
+                ply,
+                chess_encoding::Board::empty(0, 64, 0, 1)?,
+                vec![(0, 1)],
+                0,
+                q,
+                0.,
+            )
+        };
+        let mut line = vec![
+            position(11, -0.99)?,
+            position(12, 0.99)?,
+            position(13, -0.99)?,
+            position(14, 0.99)?,
+        ];
+        assert_eq!(rule.outcome(1, &line), Some(Outcome::Win(Color::White)));
+        assert_eq!(rule.outcome(3, &line), None);
+        assert_eq!(rule.outcome(1, &line[..3]), None);
+        line[2] = position(13, 0.99)?;
+        assert_eq!(rule.outcome(1, &line), None);
+        line[0] = position(11, 0.99)?;
+        line[1] = position(12, -0.99)?;
+        line[3] = position(14, -0.99)?;
+        assert_eq!(rule.outcome(1, &line), Some(Outcome::Win(Color::Black)));
+        line[3] = position(14, -0.98)?;
+        assert_eq!(rule.outcome(1, &line), None);
+        Ok(())
+    }
 
     #[test]
     fn queued_workers_finish_when_inference_fails() -> Result<()> {

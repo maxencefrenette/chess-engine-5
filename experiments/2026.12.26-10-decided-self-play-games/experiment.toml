@@ -1,0 +1,7 @@
+kind = "improvement"
+
+[treatment.datagen.adjudication]
+mode = "decisive"
+min_q = 0.985
+plies = 4
+play_out_every = 3

@@ -1,0 +1,77 @@
+device = "cuda"
+seed = 301799680333631888
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-5-compact-castling-planes"
+
+[effects]
+training = true
+inference = true
+changes_loss = false
+training_speed = true
+inference_speed = true
+
+[benchmark.training]
+control_seconds = 0.00007631589158538258
+treatment_seconds = 0.00007616819984708736
+ratio = 0.9980549058014168
+ci95 = [
+    0.9952235995363505,
+    1.000894266834447,
+]
+
+[benchmark.inference]
+control_seconds = 0.0013795272277715978
+treatment_seconds = 0.0013754446043010753
+ratio = 0.9970402909501673
+ci95 = [
+    0.9967912700309256,
+    0.9972893740804457,
+]
+
+[control]
+train_positions = 1022965
+positions_seen = 20459130
+optimizer_steps = 159855
+generation_seconds = 1965.043683561
+training_seconds = 1584.964318012
+budget_seconds = 3551.0600078320003
+test_policy_loss = 1.8249039933514868
+test_wdl_loss = 0.6757244515081462
+test_loss = 2.500628444859633
+
+[treatment]
+train_positions = 1022965
+positions_seen = 20459130
+optimizer_steps = 159855
+generation_seconds = 1965.043683561
+training_seconds = 1582.84419386
+budget_seconds = 3548.9473955109997
+test_policy_loss = 1.8238641270632376
+test_wdl_loss = 0.6774508619329281
+test_loss = 2.5013149889961657
+
+[comparison]
+verdict = "failed"
+pairs = 248
+nElo = -39.074411792033125
+ci95 = [
+    -70.39062053164021,
+    -7.589733026975182,
+]
+wdl = [
+    143,
+    165,
+    188,
+]
+counts = [
+    29,
+    66,
+    90,
+    47,
+    16,
+]
+candidate_visits = [
+    600,
+    1000,
+]

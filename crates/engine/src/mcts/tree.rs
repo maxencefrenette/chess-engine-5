@@ -117,7 +117,8 @@ impl Tree {
         children: Range<usize>,
         settings: &SearchSettings,
     ) -> Option<usize> {
-        let exploration = if parent == 0 {
+        let is_root = parent == 0;
+        let exploration = if is_root {
             settings.root_exploration
         } else {
             settings.exploration
@@ -126,7 +127,11 @@ impl Tree {
         let parent_scale = exploration * ((parent.visits + parent.pending).max(1) as f32).sqrt();
         let first_play = match settings.first_play {
             FirstPlay::Zero {} => 0.0,
-            FirstPlay::Parent { reduction } => {
+            FirstPlay::Parent {
+                reduction,
+                root_reduction,
+            } => {
+                let reduction = if is_root { root_reduction } else { reduction };
                 let q = if parent.visits == 0 {
                     self.root_initial_value
                 } else {
@@ -271,9 +276,15 @@ mod tests {
         tree.nodes[1].value_sum = -0.4;
         let mut settings = settings(0.0);
         assert_eq!(tree.select(0, 1..3, &settings), Some(1));
-        settings.first_play = FirstPlay::Parent { reduction: 0.15 };
+        settings.first_play = FirstPlay::Parent {
+            reduction: 0.15,
+            root_reduction: 0.15,
+        };
         assert_eq!(tree.select(0, 1..3, &settings), Some(2));
-        settings.first_play = FirstPlay::Parent { reduction: 0.30 };
+        settings.first_play = FirstPlay::Parent {
+            reduction: 0.15,
+            root_reduction: 0.30,
+        };
         assert_eq!(tree.select(0, 1..3, &settings), Some(1));
     }
 

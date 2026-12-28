@@ -138,3 +138,28 @@ inference = false
 changes_loss = false
 training_speed = false
 inference_speed = false
+
+[confirmation.comparison]
+verdict = "failed"
+pairs = 530
+nElo = -12.390361568007041
+ci95 = [
+    -33.761877207017875,
+    9.305294247391597,
+]
+wdl = [
+    327,
+    373,
+    360,
+]
+counts = [
+    48,
+    118,
+    218,
+    111,
+    35,
+]
+candidate_visits = [
+    600,
+    1000,
+]

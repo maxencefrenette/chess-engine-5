@@ -3,7 +3,6 @@ mod batch;
 pub mod benchmark;
 mod config;
 mod data;
-mod interleave;
 mod metrics;
 mod model;
 mod packed_adamw;

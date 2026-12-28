@@ -1,0 +1,14 @@
+kind = "improvement"
+screening = { mode = "gauntlet", pairs = 220, require_gain = true }
+
+[variants."0.06".search.first_play]
+reduction = 0.06
+
+[variants."0.10".search.first_play]
+reduction = 0.10
+
+[variants."0.17".search.first_play]
+reduction = 0.17
+
+[variants."0.23".search.first_play]
+reduction = 0.23

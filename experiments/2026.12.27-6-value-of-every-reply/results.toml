@@ -1,0 +1,243 @@
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+screening_seed = 3537795075242808524
+kind = "improvement"
+selected = "1.00"
+
+[screening]
+mode = "gauntlet"
+pairs = 320
+require_gain = true
+
+[variants."0.25"]
+device = "cuda"
+seed = 3537795075242808524
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-6-value-of-every-reply/variants/0.25"
+
+[variants."0.25".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."0.25".comparison]
+verdict = "fixed"
+pairs = 320
+nElo = -16.33619574339131
+ci95 = [
+    -43.29570918832506,
+    10.623317701542431,
+]
+wdl = [
+    191,
+    240,
+    209,
+]
+counts = [
+    21,
+    50,
+    186,
+    52,
+    11,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants."0.45"]
+device = "cuda"
+seed = 3537795075242808524
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-6-value-of-every-reply/variants/0.45"
+
+[variants."0.45".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."0.45".comparison]
+verdict = "fixed"
+pairs = 320
+nElo = 2.3729149089269423
+ci95 = [
+    -24.586598536006775,
+    29.332428353860745,
+]
+wdl = [
+    191,
+    260,
+    189,
+]
+counts = [
+    9,
+    32,
+    234,
+    38,
+    7,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants."0.60"]
+device = "cuda"
+seed = 3537795075242808524
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-6-value-of-every-reply/variants/0.60"
+
+[variants."0.60".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."0.60".comparison]
+verdict = "fixed"
+pairs = 320
+nElo = 3.7382444605824383
+ci95 = [
+    -23.221268984351287,
+    30.697757905516163,
+]
+wdl = [
+    190,
+    262,
+    188,
+]
+counts = [
+    1,
+    20,
+    278,
+    18,
+    3,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants."0.85"]
+device = "cuda"
+seed = 3537795075242808524
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-6-value-of-every-reply/variants/0.85"
+
+[variants."0.85".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."0.85".comparison]
+verdict = "fixed"
+pairs = 320
+nElo = -27.800546222799
+ci95 = [
+    -54.760059667732726,
+    -0.8410327778652739,
+]
+wdl = [
+    182,
+    255,
+    203,
+]
+counts = [
+    8,
+    35,
+    253,
+    18,
+    6,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants."1.00"]
+device = "cuda"
+seed = 3537795075242808524
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-6-value-of-every-reply/variants/1.00"
+
+[variants."1.00".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."1.00".comparison]
+verdict = "fixed"
+pairs = 320
+nElo = 22.82745009787477
+ci95 = [
+    -4.132063347059005,
+    49.78696354280847,
+]
+wdl = [
+    202,
+    257,
+    181,
+]
+counts = [
+    8,
+    34,
+    219,
+    47,
+    12,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[confirmation]
+device = "cuda"
+seed = 1122825490251509145
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-6-value-of-every-reply/confirmation"
+
+[confirmation.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[confirmation.comparison]
+verdict = "failed"
+pairs = 961
+nElo = -2.3895280221248845
+ci95 = [
+    -18.46850763354655,
+    14.240537005177151,
+]
+wdl = [
+    582,
+    744,
+    596,
+]
+counts = [
+    36,
+    128,
+    642,
+    124,
+    31,
+]
+candidate_visits = [
+    600,
+    1000,
+]

@@ -108,7 +108,8 @@ impl Experiment {
         let (candidate, mut effects) = recipe::apply(&control, fields)?;
         let sources = &control.training.sources;
         let updated = &candidate.training.sources;
-        let mix_changed = sources != updated;
+        let mix_changed =
+            sources != updated || control.training.epochs != candidate.training.epochs;
         if datagen.sources.len() != sources.len()
             || sources
                 .keys()
@@ -194,6 +195,14 @@ mod tests {
 
     #[test]
     fn match_sources_by_name_and_keep_the_game_total() -> Result<()> {
+        let resolve = |treatment: &str| {
+            Experiment::resolve(&crate::two_source_snapshot(&format!(
+                "kind='improvement'\n{treatment}"
+            ))?)
+        };
+        let epochs = resolve("treatment.training.epochs=2.5")?;
+        assert!(!epochs.fresh && epochs.mix_changed);
+        assert!(resolve("treatment.training.sources.shallow.epochs=2.5").is_err());
         let mix = resolve(
             "treatment.training.sources.shallow.proportion=0.0\ntreatment.training.sources.deep.proportion=1.0",
         )?;

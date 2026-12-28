@@ -18,7 +18,7 @@ mod encode;
 mod ffn;
 pub(crate) use ffn::BiasReluSquare;
 mod policy;
-use encode::{DecodeMoves, Encode, PACKED};
+use encode::{DecodeMoves, Encode, PACKED, packed_width};
 
 type PtxCache = std::sync::OnceLock<std::result::Result<String, String>>;
 
@@ -46,7 +46,7 @@ fn compile(
 
 fn pack(board: &chess_encoding::Board, row: &mut [u8]) {
     row[..32].copy_from_slice(board.packed());
-    row[32..].copy_from_slice(&[
+    row[32..PACKED].copy_from_slice(&[
         board.castling(),
         board.ep_square(),
         board.halfmove_clock(),
@@ -56,15 +56,22 @@ fn pack(board: &chess_encoding::Board, row: &mut [u8]) {
 
 pub(crate) fn board_tensor<'a>(
     boards: impl ExactSizeIterator<Item = &'a chess_encoding::Board>,
+    moves: impl Iterator<Item = impl Iterator<Item = u16>>,
     maps: crate::AttackMaps,
     device: &Device,
 ) -> Result<Tensor> {
     let size = boards.len();
-    let mut bytes = vec![0; size * PACKED];
-    for (board, row) in boards.zip(bytes.chunks_exact_mut(PACKED)) {
+    let width = packed_width(maps);
+    let mut bytes = vec![0; size * width];
+    for ((board, legal), row) in boards.zip(moves).zip(bytes.chunks_exact_mut(width)) {
         pack(board, row);
+        if maps == crate::AttackMaps::Mobility {
+            for mv in legal {
+                crate::policy_inputs::tally(&mut row[PACKED..], mv);
+            }
+        }
     }
-    Tensor::from_vec(bytes, (size, PACKED), device)?.apply_op1_no_bwd(&Encode(maps))
+    Tensor::from_vec(bytes, (size, width), device)?.apply_op1_no_bwd(&Encode(maps))
 }
 
 type Logits = (Vec<Vec<f32>>, Vec<Vec<f32>>);
@@ -132,21 +139,27 @@ impl Inference {
             .unwrap_or(1)
             .max(1)
             .next_power_of_two();
-        let mut boards = vec![0u8; batch * PACKED];
+        let stride = packed_width(net.config.attack_maps);
+        let mut boards = vec![0u8; batch * stride];
         let mut packed_moves = vec![0u8; batch * width * 2];
         for (i, ((board, black), moves)) in positions.zip(moves).enumerate() {
             let (board, mask) = crate::perspective::orient(board, black);
-            pack(&board, &mut boards[i * PACKED..(i + 1) * PACKED]);
+            let row = &mut boards[i * stride..(i + 1) * stride];
+            pack(&board, row);
             for (j, mv) in moves.enumerate() {
+                let mv = mv ^ mask;
+                if net.config.attack_maps == crate::AttackMaps::Mobility {
+                    crate::policy_inputs::tally(&mut row[PACKED..], mv);
+                }
                 let offset = 2 * (i * width + j);
-                packed_moves[offset..offset + 2].copy_from_slice(&(mv ^ mask).to_le_bytes());
+                packed_moves[offset..offset + 2].copy_from_slice(&mv.to_le_bytes());
             }
         }
         // Use exact sizes because batch padding changes BF16 GEMM results.
         let shape = (batch, width);
         if !self.shapes.observe(shape) {
             let inputs = [
-                Tensor::from_vec(boards, (batch, PACKED), device)?,
+                Tensor::from_vec(boards, (batch, stride), device)?,
                 Tensor::from_vec(packed_moves, (batch, width, 2), device)?,
             ];
             let (policy, value) = forward(net, &inputs)?;
@@ -175,7 +188,11 @@ impl Entry {
     fn new(net: &Net, device: &Device, shape: (usize, usize)) -> Result<Self> {
         let (batch, width) = shape;
         let inputs = [
-            Tensor::zeros((batch, PACKED), DType::U8, device)?,
+            Tensor::zeros(
+                (batch, packed_width(net.config.attack_maps)),
+                DType::U8,
+                device,
+            )?,
             Tensor::zeros((batch, width, 2), DType::U8, device)?,
         ];
         let cuda = device.as_cuda_device()?;
@@ -209,19 +226,19 @@ impl Entry {
 fn forward(net: &Net, inputs: &[Tensor; 2]) -> Result<(Tensor, Tensor)> {
     let positions = inputs[0].apply_op1_no_bwd(&Encode(net.config.attack_maps))?;
     let moves = inputs[1].apply_op1_no_bwd(&DecodeMoves)?;
-    let (indices, promotions, promotes) = (moves.get(0)?, moves.get(1)?, moves.get(2)?);
+    let (indices, promotions) = (moves.get(0)?, moves.get(1)?);
     let (policy, value) =
         if net.input.weight().dtype() == DType::BF16 && net.config.policy_width == 32 {
             let encoded = net.encode(&positions)?;
-            let policy =
-                net.policy
-                    .logits_with_scores(&encoded, &promotions, &promotes, |q, k| {
-                        q.apply_op3_no_bwd(k, &indices, &policy::LegalDots)?
-                            .affine(32f64.sqrt().recip(), 0.)
-                    })?;
+            let policy = net
+                .policy
+                .logits_with_scores(&encoded, &promotions, |q, k| {
+                    q.apply_op3_no_bwd(k, &indices, &policy::LegalDots)?
+                        .affine(32f64.sqrt().recip(), 0.)
+                })?;
             (policy, net.value.logits(&encoded)?)
         } else {
-            net.forward(&positions, &indices, &promotions, &promotes)?
+            net.forward(&positions, &indices, &promotions)?
         };
     Ok((policy.to_dtype(DType::F32)?, value.to_dtype(DType::F32)?))
 }

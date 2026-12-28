@@ -1,0 +1,4 @@
+kind = "ablation"
+
+[treatment.model.value]
+hidden = 0

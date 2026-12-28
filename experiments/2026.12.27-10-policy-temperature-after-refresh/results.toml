@@ -1,0 +1,282 @@
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+screening_seed = 8458917946855124624
+kind = "improvement"
+selected = "1.60"
+
+[screening]
+mode = "gauntlet"
+pairs = 280
+require_gain = true
+
+[variants."1.60"]
+device = "cuda"
+seed = 8458917946855124624
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-10-policy-temperature-after-refresh/variants/1.60"
+
+[variants."1.60".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."1.60".comparison]
+verdict = "fixed"
+pairs = 280
+nElo = 7.098657305474648
+ci95 = [
+    -21.728730452137306,
+    35.926045063086605,
+]
+wdl = [
+    175,
+    218,
+    167,
+]
+counts = [
+    15,
+    65,
+    120,
+    57,
+    23,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants."1.80"]
+device = "cuda"
+seed = 8458917946855124624
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-10-policy-temperature-after-refresh/variants/1.80"
+
+[variants."1.80".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."1.80".comparison]
+verdict = "fixed"
+pairs = 280
+nElo = 0.0
+ci95 = [
+    -28.82738775761198,
+    28.827387757611927,
+]
+wdl = [
+    175,
+    210,
+    175,
+]
+counts = [
+    22,
+    61,
+    112,
+    65,
+    20,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants."2.20"]
+device = "cuda"
+seed = 8458917946855124624
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-10-policy-temperature-after-refresh/variants/2.20"
+
+[variants."2.20".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."2.20".comparison]
+verdict = "fixed"
+pairs = 280
+nElo = -15.713762398954549
+ci95 = [
+    -44.54115015656653,
+    13.113625358657435,
+]
+wdl = [
+    169,
+    204,
+    187,
+]
+counts = [
+    23,
+    67,
+    110,
+    65,
+    15,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants."2.50"]
+device = "cuda"
+seed = 8458917946855124624
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-10-policy-temperature-after-refresh/variants/2.50"
+
+[variants."2.50".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."2.50".comparison]
+verdict = "fixed"
+pairs = 280
+nElo = -8.964379129757408
+ci95 = [
+    -37.791766887369384,
+    19.86300862785452,
+]
+wdl = [
+    175,
+    199,
+    186,
+]
+counts = [
+    27,
+    66,
+    99,
+    67,
+    21,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants."1.30"]
+device = "cuda"
+seed = 8458917946855124624
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-10-policy-temperature-after-refresh/variants/1.30"
+
+[variants."1.30".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."1.30".comparison]
+verdict = "fixed"
+pairs = 280
+nElo = -16.388968001464633
+ci95 = [
+    -45.216355759076606,
+    12.438419756147349,
+]
+wdl = [
+    156,
+    229,
+    175,
+]
+counts = [
+    17,
+    84,
+    100,
+    59,
+    20,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants."1.45"]
+device = "cuda"
+seed = 8458917946855124624
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-10-policy-temperature-after-refresh/variants/1.45"
+
+[variants."1.45".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."1.45".comparison]
+verdict = "fixed"
+pairs = 280
+nElo = 2.8734080980921024
+ci95 = [
+    -25.95397965951984,
+    31.70079585570405,
+]
+wdl = [
+    171,
+    221,
+    168,
+]
+counts = [
+    13,
+    61,
+    132,
+    58,
+    16,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[confirmation]
+device = "cuda"
+seed = 9085675025610137800
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-10-policy-temperature-after-refresh/confirmation"
+
+[confirmation.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[confirmation.comparison]
+verdict = "failed"
+pairs = 884
+nElo = -3.618451924439575
+ci95 = [
+    -20.440274163737,
+    13.71219088138462,
+]
+wdl = [
+    543,
+    659,
+    566,
+]
+counts = [
+    84,
+    180,
+    360,
+    195,
+    65,
+]
+candidate_visits = [
+    600,
+    1000,
+]

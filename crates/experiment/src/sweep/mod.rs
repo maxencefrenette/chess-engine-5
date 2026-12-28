@@ -538,7 +538,7 @@ mod tests {
     fn loss_requires_common_targets_data_and_metric() -> Result<()> {
         let accepts = |text: &str| -> Result<bool> {
             let spec: Spec = toml::from_str(text)?;
-            Ok(spec.resolve(&test_snapshot(text)?).is_ok())
+            Ok(spec.resolve(&crate::two_source_snapshot(text)?).is_ok())
         };
         assert!(accepts(crate::folders::SWEEP)?);
         assert!(accepts(LOSS)?);

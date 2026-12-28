@@ -62,11 +62,16 @@ fn cuda_replays_match_eager_with_changing_inputs() -> Result<(), Box<dyn std::er
             let mask = crate::perspective::move_mask(black);
             if mask != 0 {
                 b = b.flipped();
-                for mv in row {
+                for mv in row.iter_mut() {
                     *mv ^= mask;
                 }
             }
-            crate::encode_position(&mut features, &b, model.net.config.attack_maps);
+            crate::encode_position(
+                &mut features,
+                &b,
+                model.net.config.attack_maps,
+                row.iter().copied(),
+            );
         }
         let unpadded = PolicyInputs::from_tensor(
             candle_core::Tensor::from_vec(

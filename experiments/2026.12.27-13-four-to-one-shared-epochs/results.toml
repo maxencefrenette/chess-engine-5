@@ -1,0 +1,77 @@
+device = "cuda"
+seed = 7338466970384080462
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-13-four-to-one-shared-epochs"
+
+[effects]
+training = true
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[benchmark.training]
+control_seconds = 0.0000750277351182122
+treatment_seconds = 0.0000750316573087651
+ratio = 1.0000896677515951
+ci95 = [
+    0.9977914366461736,
+    1.0023931924143874,
+]
+
+[benchmark.inference]
+control_seconds = 0.001392367300333704
+treatment_seconds = 0.001389367997775306
+ratio = 0.9978444412604369
+ci95 = [
+    0.9973017663840945,
+    0.9983874114295698,
+]
+
+[control]
+train_positions = 1039328
+positions_seen = 20786560
+optimizer_steps = 162400
+generation_seconds = 2013.540028333
+training_seconds = 1594.72023301
+budget_seconds = 3609.414522168
+test_policy_loss = 1.8479235023152334
+test_wdl_loss = 0.655066669892642
+test_loss = 2.502990172207875
+
+[treatment]
+train_positions = 1091293
+positions_seen = 21825860
+optimizer_steps = 170520
+generation_seconds = 1926.3151693949999
+training_seconds = 1680.847118819
+budget_seconds = 3608.316095092
+test_policy_loss = 1.8411974528087116
+test_wdl_loss = 0.6548233359883462
+test_loss = 2.4960207887970576
+
+[comparison]
+verdict = "passed"
+pairs = 500
+nElo = 38.42488580146871
+ci95 = [
+    16.869434566443324,
+    59.980337036494106,
+]
+wdl = [
+    355,
+    373,
+    272,
+]
+counts = [
+    30,
+    101,
+    181,
+    132,
+    56,
+]
+candidate_visits = [
+    600,
+    1000,
+]

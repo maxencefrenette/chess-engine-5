@@ -1,5 +1,4 @@
 mod attacks;
-mod channel_gate;
 pub mod checkpoint;
 mod config;
 pub mod inference;
@@ -11,7 +10,6 @@ mod transformer;
 pub mod value;
 
 pub use attacks::AttackMaps;
-pub use channel_gate::GateConfig;
 pub use config::{
     InferenceConfig, InferencePrecision, ModelConfig, SmolgenConfig, SmolgenDimensions,
 };
@@ -19,7 +17,6 @@ pub use policy_inputs::{encode_position, move_indices};
 
 use candle_core::{Result, Tensor};
 use candle_nn::{Init, Linear, Module, VarBuilder, linear, linear_no_bias};
-use channel_gate::ChannelGate;
 use policy::PolicyHead;
 use transformer::Block;
 use value::ValueHead;
@@ -32,7 +29,6 @@ pub struct Net {
     input: Linear,
     square: Tensor,
     layers: Vec<Block>,
-    gate: Option<ChannelGate>,
     smolgen_projection: Option<Linear>,
     policy: PolicyHead,
     value: ValueHead,
@@ -55,12 +51,6 @@ impl Net {
             layers: (0..config.layers)
                 .map(|i| Block::new(vb.pp("blocks").pp(i), config, i))
                 .collect::<Result<_>>()?,
-            gate: match config.gate {
-                GateConfig::Disabled {} => None,
-                GateConfig::Affine { width } => {
-                    Some(ChannelGate::new(vb.pp("gate"), config.width, width.get())?)
-                }
-            },
             smolgen_projection: config
                 .smolgen
                 .dimensions()
@@ -82,10 +72,9 @@ impl Net {
         position: &Tensor,
         move_index: &Tensor,
         promotion_index: &Tensor,
-        promotes: &Tensor,
     ) -> Result<(Tensor, Tensor)> {
         let (policy, value, _) =
-            self.forward_with_features(position, move_index, promotion_index, promotes)?;
+            self.forward_with_features(position, move_index, promotion_index)?;
         Ok((policy, value))
     }
 
@@ -94,12 +83,9 @@ impl Net {
         position: &Tensor,
         move_index: &Tensor,
         promotion_index: &Tensor,
-        promotes: &Tensor,
     ) -> Result<(Tensor, Tensor, Tensor)> {
         let encoded = self.encode(position)?;
-        let policy = self
-            .policy
-            .logits(&encoded, move_index, promotion_index, promotes)?;
+        let policy = self.policy.logits(&encoded, move_index, promotion_index)?;
         let wdl = self.value.logits(&encoded)?;
         Ok((policy, wdl, encoded))
     }
@@ -121,9 +107,6 @@ impl Net {
                 );
             }
             x = layer.forward(&x, attention_bias.as_ref(), self.config)?;
-        }
-        if let Some(gate) = &self.gate {
-            x = gate.forward(&x)?;
         }
         Ok(x)
     }

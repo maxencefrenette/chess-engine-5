@@ -1,0 +1,4 @@
+kind = "improvement"
+
+[treatment.model]
+attack_maps = "mobility"

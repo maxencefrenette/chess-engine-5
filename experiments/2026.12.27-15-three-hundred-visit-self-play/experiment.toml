@@ -1,0 +1,4 @@
+kind = "improvement"
+
+[treatment.datagen.sources.shallow]
+visits_per_move = 300

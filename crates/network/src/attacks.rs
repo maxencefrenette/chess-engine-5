@@ -7,6 +7,8 @@ pub enum AttackMaps {
     Disabled,
     Binary,
     ByPiece,
+    /// Piece-type attacks plus a signed count of legal moves on each square.
+    Mobility,
 }
 
 impl AttackMaps {
@@ -14,7 +16,7 @@ impl AttackMaps {
         match self {
             Self::Disabled => 0,
             Self::Binary => 2,
-            Self::ByPiece => 14,
+            Self::ByPiece | Self::Mobility => 14,
         }
     }
 }

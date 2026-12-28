@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{afterstate::Afterstate, config::TrainingConfig};
+use crate::config::TrainingConfig;
 pub use chess_data::Result;
 use chess_data::{discover_shards, read_shard};
 use rand::{SeedableRng, seq::SliceRandom};
@@ -15,7 +15,7 @@ use chess_network::perspective;
 pub struct Row {
     pub(crate) board: chess_encoding::Board,
     pub(crate) moves: Vec<(u16, u16)>,
-    pub(crate) afterstate: Afterstate,
+    pub(crate) afterstate: [f32; 3],
     pub(crate) total_visits: f32,
     pub value: [f32; 3],
 }
@@ -155,7 +155,6 @@ fn encode_game(
         } else {
             [outcome[2], outcome[1], outcome[0]]
         };
-        let played = row.position.played_move();
         let black_to_move = !row.position.ply.is_multiple_of(2);
         let (snapshot, mut moves) = row.position.into_board_and_policy();
         let (board, mask) = perspective::orient(snapshot, black_to_move);
@@ -166,10 +165,7 @@ fn encode_game(
         }
         output.push(Row {
             board,
-            afterstate: Afterstate {
-                played: played ^ mask,
-                wdl,
-            },
+            afterstate: wdl,
             total_visits: moves.iter().map(|&(_, visits)| f32::from(visits)).sum(),
             moves,
             value: std::array::from_fn(|i| {
@@ -200,7 +196,7 @@ mod tests {
     }
 
     #[test]
-    fn afterstates_use_parent_moves_and_child_values() -> Result<()> {
+    fn afterstates_use_the_childs_perspective() -> Result<()> {
         let make = |ply, value| chess_data::Row {
             game_id: 0,
             value,
@@ -209,12 +205,10 @@ mod tests {
         };
         let mut rows = Vec::new();
         encode_game(vec![make(11, -1), make(12, 1)], 0.5, &mut rows)?;
-        assert_eq!(rows[0].afterstate.played, perspective::move_mask(true));
-        assert_eq!(rows[0].afterstate.wdl, [0., 0.5, 0.5]);
-        assert_eq!(rows[1].afterstate.played, 0);
-        assert_eq!(rows[1].afterstate.wdl, [1., 0., 0.]);
+        assert_eq!(rows[0].afterstate, [0., 0.5, 0.5]);
+        assert_eq!(rows[1].afterstate, [1., 0., 0.]);
         encode_game(vec![make(25, 0)], 0.5, &mut rows)?;
-        assert_eq!(rows[2].afterstate.wdl, [0., 1., 0.]);
+        assert_eq!(rows[2].afterstate, [0., 1., 0.]);
         assert!(encode_game(vec![make(3, 0), make(5, 0)], 0.5, &mut rows).is_err());
         Ok(())
     }
@@ -225,8 +219,19 @@ mod tests {
         let mut config = crate::Recipe::from_repo_file("model.toml")?.training;
         let dir = tempfile::tempdir()?;
         config.num_positions = 8.try_into()?;
-        for (i, (name, source)) in config.sources.iter_mut().enumerate() {
-            source.dataset = dir.path().join(name);
+        config.evaluation_source = "deep".into();
+        config.sources = ["shallow", "deep"]
+            .map(|name| {
+                (
+                    name.into(),
+                    crate::TrainingSource {
+                        dataset: dir.path().join(name),
+                        proportion: 0.5,
+                    },
+                )
+            })
+            .into();
+        for (i, source) in config.sources.values().enumerate() {
             fs::create_dir(&source.dataset)?;
             let rows: Vec<_> = (0..(4 + i as u16))
                 .map(|ply| position(ply, 0., 1.))

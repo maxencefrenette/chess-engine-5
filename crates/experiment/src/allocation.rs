@@ -121,7 +121,7 @@ pub fn train(
 }
 
 pub fn fit(recipe: &mut Recipe, seconds_per_example: f64) -> Result<()> {
-    let mut cost = 0.;
+    let mut cost = seconds_per_example * recipe.training.epochs;
     for source in recipe.training.sources.values() {
         let data = manifest(&source.dataset)?;
         if data.positions == 0 || data.generation_seconds <= 0. {
@@ -131,9 +131,7 @@ pub fn fit(recipe: &mut Recipe, seconds_per_example: f64) -> Result<()> {
             )
             .into());
         }
-        cost += source.proportion
-            * (data.generation_seconds / data.positions as f64
-                + seconds_per_example * source.epochs);
+        cost += source.proportion * data.generation_seconds / data.positions as f64;
     }
     recipe.training.num_positions = ((BUDGET / cost).round() as usize).try_into()?;
     recipe.training.validate_sources()
@@ -179,11 +177,11 @@ mod tests {
 
     #[test]
     fn fit_accounts_for_generation_once_and_training_each_epoch() -> Result<()> {
-        let base: Recipe = toml::from_str(&crate::test_snapshot("")?.model)?;
+        let base: Recipe = toml::from_str(&crate::two_source_snapshot("")?.model)?;
         let (mut recipe, _) = crate::recipe::apply(
             &base,
             toml::from_str(
-                "[training.sources.shallow]\nproportion=0.75\nepochs=2.0\n[training.sources.deep]\nproportion=0.25\nepochs=4.0",
+                "[training]\nepochs=2.5\n[training.sources.shallow]\nproportion=0.75\n[training.sources.deep]\nproportion=0.25",
             )?,
         )?;
         let tmp = tempfile::tempdir()?;

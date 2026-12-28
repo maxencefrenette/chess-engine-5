@@ -23,7 +23,7 @@ pub struct Batch {
     pub policy: Tensor,
     pub square_policy: Option<Tensor>,
     pub value: Tensor,
-    pub afterstate: Option<crate::afterstate::Targets>,
+    pub afterstate: Option<Tensor>,
     pub uniform_loss: f64,
 }
 
@@ -39,8 +39,9 @@ impl Batch {
             batch.square_policy = Some(square_policy_targets(rows, device)?);
         }
         if config.afterstate_weight > 0. {
-            batch.afterstate = Some(crate::afterstate::Targets::batch(
-                rows.iter().map(|r| &r.afterstate),
+            batch.afterstate = Some(Tensor::from_vec(
+                rows.iter().flat_map(|r| r.afterstate).collect(),
+                (rows.len(), 3),
                 device,
             )?);
         }
@@ -102,10 +103,7 @@ mod tests {
             ],
             total_visits: 4.,
             value: [0., 1., 0.],
-            afterstate: crate::afterstate::Afterstate {
-                played: pack_move(48, 56, 1),
-                wdl: [0., 1., 0.],
-            },
+            afterstate: [0., 1., 0.],
         };
         let mut expected = vec![[0., 0.]; 64];
         expected[48][0] = 0.75;

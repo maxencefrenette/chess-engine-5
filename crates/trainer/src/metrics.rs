@@ -45,8 +45,6 @@ struct SourceMetrics<'a> {
     name: &'a str,
     dataset: &'a Path,
     positions: usize,
-    positions_seen: usize,
-    epochs: f64,
 }
 
 #[derive(Serialize)]
@@ -126,13 +124,11 @@ impl<'a> Metrics<'a> {
         let training_sources = config
             .sources
             .iter()
-            .zip(&plan.sources)
-            .map(|((name, source), plan)| SourceMetrics {
+            .zip(datasets)
+            .map(|((name, source), data)| SourceMetrics {
                 name,
                 dataset: &source.dataset,
-                positions: plan.rows.len(),
-                positions_seen: plan.positions_seen,
-                epochs: plan.positions_seen as f64 / plan.rows.len() as f64,
+                positions: data.train.len(),
             })
             .collect();
         let started = Instant::now();

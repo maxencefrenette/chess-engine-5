@@ -1,0 +1,26 @@
+kind = "improvement"
+screening = { mode = "gauntlet", pairs = 270, require_gain = true }
+
+[variants."0.35".search.pending_value]
+mode = "penalty"
+amount = 0.35
+
+[variants."0.65".search.pending_value]
+mode = "penalty"
+amount = 0.65
+
+[variants."1.00".search.pending_value]
+mode = "penalty"
+amount = 1.00
+
+[variants."1.40".search.pending_value]
+mode = "penalty"
+amount = 1.40
+
+[variants."0.20".search.pending_value]
+mode = "penalty"
+amount = 0.20
+
+[variants."1.80".search.pending_value]
+mode = "penalty"
+amount = 1.80

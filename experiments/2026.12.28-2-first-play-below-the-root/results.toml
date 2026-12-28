@@ -1,0 +1,204 @@
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+screening_seed = 4115060252303782123
+kind = "improvement"
+selected = "0.17"
+
+[screening]
+mode = "gauntlet"
+pairs = 220
+require_gain = true
+
+[variants."0.06"]
+device = "cuda"
+seed = 4115060252303782123
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.28-2-first-play-below-the-root/variants/0.06"
+
+[variants."0.06".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."0.06".comparison]
+verdict = "fixed"
+pairs = 220
+nElo = -57.60536973798335
+ci95 = [
+    -90.14295611702606,
+    -25.067783358940638,
+]
+wdl = [
+    110,
+    167,
+    163,
+]
+counts = [
+    30,
+    51,
+    89,
+    42,
+    8,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants."0.10"]
+device = "cuda"
+seed = 4115060252303782123
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.28-2-first-play-below-the-root/variants/0.10"
+
+[variants."0.10".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."0.10".comparison]
+verdict = "fixed"
+pairs = 220
+nElo = -15.971728912209974
+ci95 = [
+    -48.50931529125267,
+    16.565857466832774,
+]
+wdl = [
+    123,
+    179,
+    138,
+]
+counts = [
+    20,
+    54,
+    82,
+    49,
+    15,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants."0.17"]
+device = "cuda"
+seed = 4115060252303782123
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.28-2-first-play-below-the-root/variants/0.17"
+
+[variants."0.17".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."0.17".comparison]
+verdict = "fixed"
+pairs = 220
+nElo = 36.63246729568571
+ci95 = [
+    4.094880916642956,
+    69.17005367472845,
+]
+wdl = [
+    149,
+    174,
+    117,
+]
+counts = [
+    12,
+    43,
+    78,
+    75,
+    12,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants."0.23"]
+device = "cuda"
+seed = 4115060252303782123
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.28-2-first-play-below-the-root/variants/0.23"
+
+[variants."0.23".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."0.23".comparison]
+verdict = "fixed"
+pairs = 220
+nElo = -65.86990593714897
+ci95 = [
+    -98.4074923161917,
+    -33.33231955810625,
+]
+wdl = [
+    110,
+    157,
+    173,
+]
+counts = [
+    32,
+    59,
+    80,
+    38,
+    11,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[confirmation]
+device = "cuda"
+seed = 8020320948166101981
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.28-2-first-play-below-the-root/confirmation"
+
+[confirmation.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[confirmation.comparison]
+verdict = "failed"
+pairs = 1401
+nElo = 1.4423058311643089
+ci95 = [
+    -12.048597230708237,
+    15.675861797242607,
+]
+wdl = [
+    852,
+    1092,
+    858,
+]
+counts = [
+    112,
+    324,
+    532,
+    324,
+    109,
+]
+candidate_visits = [
+    600,
+    1000,
+]

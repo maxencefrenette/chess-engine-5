@@ -3,6 +3,13 @@ use candle_core::cuda_backend::cudarc::driver::{LaunchConfig, PushKernelArg};
 use candle_core::{CpuStorage, CudaStorage, CustomOp1, Layout, Result, Shape};
 
 pub(super) const PACKED: usize = 36;
+pub(super) fn packed_width(maps: AttackMaps) -> usize {
+    if maps == AttackMaps::Mobility {
+        PACKED + SQUARES
+    } else {
+        PACKED
+    }
+}
 // Keep the CUDA kernel's indexing in sync with the board encoding.
 const _: () = assert!(INPUTS == 21 && SQUARES == 64 && PACKED == 36);
 pub(super) struct Encode(pub(super) AttackMaps);
@@ -16,7 +23,7 @@ impl CustomOp1 for Encode {
     }
     fn cuda_fwd(&self, storage: &CudaStorage, layout: &Layout) -> Result<(CudaStorage, Shape)> {
         let (batch, width) = layout.shape().dims2()?;
-        if width != PACKED || !layout.is_contiguous() || layout.start_offset() != 0 {
+        if width != packed_width(self.0) || !layout.is_contiguous() || layout.start_offset() != 0 {
             candle_core::bail!("invalid packed-board shape")
         }
         let device = &storage.device;
@@ -25,6 +32,7 @@ impl CustomOp1 for Encode {
             AttackMaps::Disabled => "encode_boards",
             AttackMaps::Binary => "encode_boards_attacks",
             AttackMaps::ByPiece => "encode_boards_piece_attacks",
+            AttackMaps::Mobility => "encode_boards_mobility",
         };
         let function = device.get_or_load_custom_func(kernel, "ce5_encode", ptx()?)?;
         let count = batch * SQUARES * channels;
@@ -45,7 +53,7 @@ impl CustomOp1 for Encode {
         } else {
             LaunchConfig::for_num_elems(count_u32)
         };
-        // SAFETY: Each board has PACKED bytes and the selected kernel writes exactly its channel count per square.
+        // SAFETY: Each board has the expected width and the selected kernel writes exactly its channel count per square.
         unsafe { launch.launch(launch_config) }
             .map_err(|e| candle_core::Error::Msg(e.to_string()))?;
         Ok((
@@ -81,8 +89,8 @@ impl CustomOp1 for DecodeMoves {
         let count = u32::try_from(layout.shape().elem_count() / 2)
             .map_err(|e| candle_core::Error::Msg(e.to_string()))?;
         let function = device.get_or_load_custom_func("decode_moves", "ce5_encode", ptx()?)?;
-        // SAFETY: The decoder initializes all three output planes before use.
-        let output = unsafe { device.alloc::<u32>(3 * count as usize)? };
+        // SAFETY: The decoder initializes both output planes before use.
+        let output = unsafe { device.alloc::<u32>(2 * count as usize)? };
         let mut launch = function.builder();
         launch
             .arg(storage.as_cuda_slice::<u8>()?)
@@ -96,7 +104,7 @@ impl CustomOp1 for DecodeMoves {
                 slice: candle_core::cuda_backend::CudaStorageSlice::U32(output),
                 device: device.clone(),
             },
-            Shape::from((3, batch, width)),
+            Shape::from((2, batch, width)),
         ))
     }
 }
@@ -116,14 +124,11 @@ mod tests {
             .collect::<Vec<_>>();
         let actual = Tensor::from_vec(packed, (5, 64 * 64, 2), &Device::new_cuda(0)?)?
             .apply_op1_no_bwd(&DecodeMoves)?
-            .reshape((3, moves.len()))?
+            .reshape((2, moves.len()))?
             .to_vec2::<u32>()?;
         for (i, mv) in moves.into_iter().enumerate() {
-            let (index, promotion, promotes) = crate::move_indices(mv);
-            assert_eq!(
-                [actual[0][i], actual[1][i], actual[2][i]],
-                [index, promotion, promotes as u32]
-            );
+            let (index, promotion) = crate::move_indices(mv);
+            assert_eq!([actual[0][i], actual[1][i]], [index, promotion]);
         }
         Ok(())
     }
@@ -135,6 +140,7 @@ mod tests {
             AttackMaps::Disabled,
             AttackMaps::Binary,
             AttackMaps::ByPiece,
+            AttackMaps::Mobility,
         ] {
             let mut packed = Vec::new();
             let mut expected = Vec::new();
@@ -147,15 +153,26 @@ mod tests {
                     (i % 4 + 1) as u8,
                 )
                 .unwrap();
-                let mut row = [0; PACKED];
+                let mut row = vec![0; packed_width(attacks)];
                 super::super::pack(&snapshot, &mut row);
+                let moves = [
+                    ((i % 64) as u16 | (17 << 6)),
+                    (3u16 | (17 << 6)),
+                    (3u16 | (11 << 6)),
+                ];
+                if attacks == AttackMaps::Mobility {
+                    for mv in moves {
+                        crate::policy_inputs::tally(&mut row[PACKED..], mv);
+                    }
+                }
                 packed.extend_from_slice(&row);
-                crate::encode_position(&mut expected, &snapshot, attacks);
+                crate::encode_position(&mut expected, &snapshot, attacks, moves.into_iter());
             }
-            let actual = Tensor::from_vec(packed, (256, PACKED), &Device::new_cuda(0)?)?
-                .apply_op1_no_bwd(&Encode(attacks))?
-                .flatten_all()?
-                .to_vec1::<f32>()?;
+            let actual =
+                Tensor::from_vec(packed, (256, packed_width(attacks)), &Device::new_cuda(0)?)?
+                    .apply_op1_no_bwd(&Encode(attacks))?
+                    .flatten_all()?
+                    .to_vec1::<f32>()?;
             assert_eq!(actual, expected);
         }
         Ok(())

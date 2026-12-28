@@ -1,0 +1,282 @@
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+screening_seed = 4222652541055063657
+kind = "ablation"
+selected = "2.1"
+
+[screening]
+mode = "gauntlet"
+pairs = 260
+require_gain = false
+
+[variants."0.75"]
+device = "cuda"
+seed = 4222652541055063657
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "ablation"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-2-rank-all-visited-moves/variants/0.75"
+
+[variants."0.75".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."0.75".comparison]
+verdict = "fixed"
+pairs = 260
+nElo = -5.1966149300260005
+ci95 = [
+    -35.116333863550956,
+    24.723104003498953,
+]
+wdl = [
+    162,
+    191,
+    167,
+]
+counts = [
+    17,
+    46,
+    135,
+    49,
+    13,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants."1.0"]
+device = "cuda"
+seed = 4222652541055063657
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "ablation"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-2-rank-all-visited-moves/variants/1.0"
+
+[variants."1.0".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."1.0".comparison]
+verdict = "fixed"
+pairs = 260
+nElo = -1.6335130191563536
+ci95 = [
+    -31.553231952681287,
+    28.28620591436858,
+]
+wdl = [
+    160,
+    199,
+    161,
+]
+counts = [
+    7,
+    18,
+    209,
+    21,
+    5,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants."1.3"]
+device = "cuda"
+seed = 4222652541055063657
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "ablation"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-2-rank-all-visited-moves/variants/1.3"
+
+[variants."1.3".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."1.3".comparison]
+verdict = "fixed"
+pairs = 260
+nElo = -8.066508931954528
+ci95 = [
+    -37.98622786547946,
+    21.853210001570403,
+]
+wdl = [
+    162,
+    189,
+    169,
+]
+counts = [
+    16,
+    32,
+    166,
+    35,
+    11,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants."1.7"]
+device = "cuda"
+seed = 4222652541055063657
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "ablation"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-2-rank-all-visited-moves/variants/1.7"
+
+[variants."1.7".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."1.7".comparison]
+verdict = "fixed"
+pairs = 260
+nElo = 15.765766343337619
+ci95 = [
+    -14.153952590187329,
+    45.685485276862565,
+]
+wdl = [
+    171,
+    193,
+    156,
+]
+counts = [
+    13,
+    40,
+    145,
+    43,
+    19,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants."2.1"]
+device = "cuda"
+seed = 4222652541055063657
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "ablation"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-2-rank-all-visited-moves/variants/2.1"
+
+[variants."2.1".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."2.1".comparison]
+verdict = "fixed"
+pairs = 260
+nElo = 30.08013205223729
+ci95 = [
+    0.16041311871241906,
+    59.999850985762166,
+]
+wdl = [
+    174,
+    201,
+    145,
+]
+counts = [
+    12,
+    39,
+    137,
+    52,
+    20,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants."2.6"]
+device = "cuda"
+seed = 4222652541055063657
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "ablation"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-2-rank-all-visited-moves/variants/2.6"
+
+[variants."2.6".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."2.6".comparison]
+verdict = "fixed"
+pairs = 260
+nElo = 15.841333174122523
+ci95 = [
+    -14.0783857594024,
+    45.7610521076475,
+]
+wdl = [
+    163,
+    209,
+    148,
+]
+counts = [
+    12,
+    45,
+    135,
+    52,
+    16,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[confirmation]
+device = "cuda"
+seed = 4600150118574593187
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "ablation"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-2-rank-all-visited-moves/confirmation"
+
+[confirmation.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[confirmation.comparison]
+verdict = "passed"
+pairs = 2356
+nElo = -4.729737346146768
+ci95 = [
+    -16.544816352072008,
+    6.083466799372581,
+]
+wdl = [
+    1467,
+    1757,
+    1488,
+]
+counts = [
+    129,
+    480,
+    1174,
+    429,
+    144,
+]
+candidate_visits = [
+    600,
+    1000,
+]

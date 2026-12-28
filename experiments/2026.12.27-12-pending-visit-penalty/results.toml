@@ -1,0 +1,282 @@
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+screening_seed = 2349603399470932303
+kind = "improvement"
+selected = "0.35"
+
+[screening]
+mode = "gauntlet"
+pairs = 270
+require_gain = true
+
+[variants."0.35"]
+device = "cuda"
+seed = 2349603399470932303
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-12-pending-visit-penalty/variants/0.35"
+
+[variants."0.35".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."0.35".comparison]
+verdict = "fixed"
+pairs = 270
+nElo = 14.693727437304021
+ci95 = [
+    -14.664596049798517,
+    44.05205092440656,
+]
+wdl = [
+    171,
+    214,
+    155,
+]
+counts = [
+    17,
+    56,
+    109,
+    70,
+    18,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants."0.65"]
+device = "cuda"
+seed = 2349603399470932303
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-12-pending-visit-penalty/variants/0.65"
+
+[variants."0.65".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."0.65".comparison]
+verdict = "fixed"
+pairs = 270
+nElo = -10.134875239791256
+ci95 = [
+    -39.49319872689376,
+    19.22344824731124,
+]
+wdl = [
+    153,
+    224,
+    163,
+]
+counts = [
+    14,
+    61,
+    127,
+    57,
+    11,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants."1.00"]
+device = "cuda"
+seed = 2349603399470932303
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-12-pending-visit-penalty/variants/1.00"
+
+[variants."1.00".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."1.00".comparison]
+verdict = "fixed"
+pairs = 270
+nElo = 6.744201201368838
+ci95 = [
+    -22.614122285733693,
+    36.10252468847137,
+]
+wdl = [
+    173,
+    201,
+    166,
+]
+counts = [
+    18,
+    45,
+    137,
+    52,
+    18,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants."1.40"]
+device = "cuda"
+seed = 2349603399470932303
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-12-pending-visit-penalty/variants/1.40"
+
+[variants."1.40".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."1.40".comparison]
+verdict = "fixed"
+pairs = 270
+nElo = 9.781680158072719
+ci95 = [
+    -19.576643329029828,
+    39.140003645175206,
+]
+wdl = [
+    169,
+    212,
+    159,
+]
+counts = [
+    12,
+    55,
+    135,
+    47,
+    21,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants."0.20"]
+device = "cuda"
+seed = 2349603399470932303
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-12-pending-visit-penalty/variants/0.20"
+
+[variants."0.20".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."0.20".comparison]
+verdict = "fixed"
+pairs = 270
+nElo = 6.5821991385487175
+ci95 = [
+    -22.776124348553783,
+    35.940522625651276,
+]
+wdl = [
+    166,
+    215,
+    159,
+]
+counts = [
+    14,
+    64,
+    110,
+    65,
+    17,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants."1.80"]
+device = "cuda"
+seed = 2349603399470932303
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-12-pending-visit-penalty/variants/1.80"
+
+[variants."1.80".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."1.80".comparison]
+verdict = "fixed"
+pairs = 270
+nElo = -7.4982573200716995
+ci95 = [
+    -36.8565808071742,
+    21.860066167030862,
+]
+wdl = [
+    152,
+    229,
+    159,
+]
+counts = [
+    10,
+    57,
+    147,
+    42,
+    14,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[confirmation]
+device = "cuda"
+seed = 2739427473316974216
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.27-12-pending-visit-penalty/confirmation"
+
+[confirmation.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[confirmation.comparison]
+verdict = "failed"
+pairs = 1074
+nElo = -1.1956104446476317
+ci95 = [
+    -16.516913066251806,
+    14.725206181480562,
+]
+wdl = [
+    638,
+    857,
+    653,
+]
+counts = [
+    64,
+    226,
+    505,
+    219,
+    60,
+]
+candidate_visits = [
+    600,
+    1000,
+]

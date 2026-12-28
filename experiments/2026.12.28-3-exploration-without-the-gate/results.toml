@@ -1,0 +1,86 @@
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+screening_seed = 6985037159682382343
+kind = "improvement"
+
+[screening]
+mode = "gauntlet"
+pairs = 170
+require_gain = true
+
+[variants."0.50"]
+device = "cuda"
+seed = 6985037159682382343
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.28-3-exploration-without-the-gate/variants/0.50"
+
+[variants."0.50".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."0.50".comparison]
+verdict = "fixed"
+pairs = 170
+nElo = 7.95862733116943
+ci95 = [
+    -29.080780875826193,
+    44.998035538165055,
+]
+wdl = [
+    108,
+    130,
+    102,
+]
+counts = [
+    15,
+    37,
+    61,
+    41,
+    16,
+]
+candidate_visits = [
+    600,
+    1000,
+]
+
+[variants."0.80"]
+device = "cuda"
+seed = 6985037159682382343
+git_revision = "f1b2d41a65721825ca64c3a5e327c0e2392b0f1d"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.28-3-exploration-without-the-gate/variants/0.80"
+
+[variants."0.80".effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants."0.80".comparison]
+verdict = "fixed"
+pairs = 170
+nElo = -15.025244770392394
+ci95 = [
+    -52.064652977388015,
+    22.014163436603184,
+]
+wdl = [
+    101,
+    127,
+    112,
+]
+counts = [
+    14,
+    45,
+    63,
+    34,
+    14,
+]
+candidate_visits = [
+    600,
+    1000,
+]

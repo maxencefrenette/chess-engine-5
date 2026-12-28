@@ -1,4 +1,4 @@
-use crate::{AttackMaps, GateConfig, INPUTS, value::ValueConfig};
+use crate::{AttackMaps, INPUTS, value::ValueConfig};
 use candle_core::Result;
 
 #[chess_config::toml_config]
@@ -13,8 +13,6 @@ pub struct ModelConfig {
     pub heads: usize,
     #[effects(training_speed, inference_speed)]
     pub layers: usize,
-    #[effects(training_speed, inference_speed)]
-    pub gate: GateConfig,
     #[effects(training_speed, inference_speed)]
     pub ffn_width: usize,
     #[effects(training_speed, inference_speed)]

@@ -27,6 +27,8 @@ pub enum FirstPlay {
     Parent {
         #[range(min = 0.0, max = 2.0)]
         reduction: f32,
+        #[range(min = 0.0, max = 2.0)]
+        root_reduction: f32,
     },
 }
 
@@ -52,8 +54,6 @@ pub enum RootMove {
         /// Weight given to the best eligible continuation when ranking a move.
         #[range(min = 0.0, max = 1.0)]
         blend: f32,
-        #[range(min_exclusive = 0.0, max = 1.0)]
-        min_visit_fraction: f32,
         /// Root-only penalty in units of the visit-scaled WDL standard deviation.
         #[range(min = 0.0)]
         uncertainty: f32,

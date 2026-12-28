@@ -45,9 +45,9 @@ __device__ unsigned int attacking_pieces(const unsigned char* pieces, int square
 }
 
 // A block shares the decoded pieces and a 12-bit set of attackers for every square.
-template<unsigned int channels>
+template<unsigned int channels, bool mobility = false>
 __device__ void encode_attacks(const unsigned char* boards, float* out) {
-    const unsigned char* b = boards + blockIdx.x * 36;
+    const unsigned char* b = boards + blockIdx.x * (mobility ? 100 : 36);
     __shared__ unsigned char pieces[64];
     __shared__ unsigned short attacks[64];
     unsigned int t = threadIdx.x;
@@ -58,7 +58,8 @@ __device__ void encode_attacks(const unsigned char* boards, float* out) {
     out += blockIdx.x * (64 * channels);
     for (unsigned int i = t; i < 64 * channels; i += blockDim.x) {
         unsigned int s = i / channels, c = i % channels;
-        if (c < 21) out[i] = base_feature(b,s,c,pieces[s]);
+        if (mobility && c == 13) out[i] = (float)(signed char)b[36+s] * 0.25f;
+        else if (c < 21) out[i] = base_feature(b,s,c,pieces[s]);
         else if (c < 23) out[i] = (attacks[s] & (63u << (6 * (c-21)))) != 0;
         else {
             unsigned int role = (c-23) % 6;
@@ -75,12 +76,15 @@ extern "C" __global__ void encode_boards_piece_attacks(const unsigned char* b, f
     encode_attacks<35>(b, out);
 }
 
+extern "C" __global__ void encode_boards_mobility(const unsigned char* b, float* out, unsigned int) {
+    encode_attacks<35, true>(b, out);
+}
+
 extern "C" __global__ void decode_moves(const unsigned char* moves, unsigned int* decoded, unsigned int count) {
     size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= count) return;
     unsigned int mv = moves[2 * i] | (moves[2 * i + 1] << 8);
     unsigned int from = mv & 63, to = (mv >> 6) & 63, promotion = mv >> 12;
     decoded[i] = from * 64 + to;
-    decoded[count + i] = to * 4 + (promotion ? promotion - 1 : 0);
-    decoded[2ull * count + i] = promotion != 0;
+    decoded[count + i] = promotion;
 }
