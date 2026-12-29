@@ -8,7 +8,7 @@ pending_value = { mode = "loss", amount = 1.0 }
 policy_temperature = 2.0
 
 [uci]
-batch_size = 4
+batch_size = 32
 
 [uci.time_management]
 overhead_ms = 20

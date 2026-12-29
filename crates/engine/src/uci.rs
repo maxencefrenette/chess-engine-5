@@ -89,7 +89,7 @@ impl Session {
         }
     }
 
-    fn position(&mut self, args: &[&str], reuse: bool) -> Result<(), &'static str> {
+    fn position(&mut self, args: &[&str], mut reuse: bool) -> Result<(), &'static str> {
         let split = args
             .iter()
             .position(|&s| s == "moves")
@@ -113,9 +113,8 @@ impl Session {
         let mut moves = Vec::new();
         for name in suffix.iter().skip(1) {
             let legal = game.legal_moves();
-            if game.outcome_with_moves(&legal).is_some() {
-                return Err("game already ended");
-            }
+            // The GUI can continue past a draw that ends our search tree.
+            reuse &= game.outcome_with_moves(&legal).is_none();
             let mv = legal
                 .into_iter()
                 .find(|mv| mv.to_string() == *name)
@@ -184,7 +183,11 @@ impl Session {
         let batch = usize::from(engine.uci.batch_size.get());
         let legal = self.game.legal_moves();
         if self.game.outcome_with_moves(&legal).is_some() {
-            println!("bestmove 0000");
+            // Only mate and stalemate have no legal reply. The GUI adjudicates draws.
+            match legal.first() {
+                Some(mv) => println!("bestmove {mv}"),
+                None => println!("bestmove 0000"),
+            }
             return Ok(true);
         }
         let initial = self.search.committed_visits();
@@ -235,6 +238,19 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gui_can_continue_after_a_promotion_to_same_color_bishops() -> Result<(), &'static str> {
+        let mut session = Session::new();
+        let line = "fen 4K3/5Pb1/4k3/2B5/8/8/8/8 w - - 79 152 moves f7f8b g7f8";
+        let args: Vec<_> = line.split_whitespace().collect();
+        session.position(&args[..args.len() - 1], true)?;
+        assert_eq!(session.game.outcome(), Some(crate::chess::Outcome::Draw));
+        session.position(&args, true)?;
+        assert_eq!(session.ply, 304);
+        Ok(())
+    }
+
     #[test]
     fn position_tracks_history_and_fen_ply() -> Result<(), &'static str> {
         let mut session = Session::new();

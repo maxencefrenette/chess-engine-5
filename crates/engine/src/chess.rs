@@ -167,7 +167,7 @@ impl Game {
         self.outcome_with_moves(&self.legal_moves())
     }
 
-    pub(crate) fn snapshot(&self, moves: &[Move]) -> chess_encoding::Board {
+    pub(crate) fn snapshot(&self) -> chess_encoding::Board {
         let mut castling = 0;
         for (bit, square) in [7, 0, 63, 56].into_iter().enumerate() {
             if self.position.castling & (1 << square) != 0 {
@@ -178,8 +178,7 @@ impl Game {
             castling,
             self.position.en_passant.unwrap_or(64),
             self.halfmoves as u8,
-            u8::try_from(1 + self.prior_occurrences(moves))
-                .expect("repetition count fits in snapshot"),
+            u8::try_from(1 + self.prior_occurrences()).expect("repetition count fits in snapshot"),
         )
         .expect("game has valid board metadata");
         for (square, piece) in self.position.board.iter().enumerate() {
@@ -199,8 +198,8 @@ impl Game {
         board
     }
 
-    fn prior_occurrences(&self, moves: &[Move]) -> usize {
-        let key = self.position.repetition_key(moves);
+    fn prior_occurrences(&self) -> usize {
+        let key = self.position.repetition_key();
         self.history.iter().filter(|prior| **prior == key).count()
     }
 
@@ -216,7 +215,7 @@ impl Game {
         if self.halfmoves >= 100 || self.position.insufficient_material() {
             return Some(Outcome::Draw);
         }
-        if self.history.len() >= 8 && self.prior_occurrences(moves) >= 2 {
+        if self.history.len() >= 8 && self.prior_occurrences() >= 2 {
             return Some(Outcome::Draw);
         }
         None
@@ -229,12 +228,7 @@ impl Game {
         if piece == Pawn || capture || next.castling != self.position.castling {
             self.history.clear();
         } else {
-            let mut key = self.position.clone();
-            // En passant only changes position identity if the capture is legal.
-            if key.en_passant.is_some() {
-                key = key.repetition_key(&key.legal_moves());
-            }
-            self.history.push(key);
+            self.history.push(self.position.repetition_key());
         }
         if piece == Pawn || capture {
             self.halfmoves = 0;
@@ -248,6 +242,7 @@ impl Game {
 impl Position {
     fn legal_moves(&self) -> Vec<Move> {
         let mut moves = Vec::with_capacity(48);
+        let sensitive = self.king_and_pins(self.turn);
         for from in 0..64u8 {
             let Some((color, piece)) = self.board[from as usize] else {
                 continue;
@@ -264,13 +259,18 @@ impl Position {
                     let distance = if piece == King { 1 } else { 7 };
                     self.ray_moves(from, &DIAGONAL, distance, &mut moves);
                     self.ray_moves(from, &ORTHOGONAL, distance, &mut moves);
-                    if piece == King {
+                    if piece == King && sensitive != u64::MAX {
                         self.castling_moves(from, &mut moves);
                     }
                 }
             }
         }
-        moves.retain(|&mv| !self.after(mv).in_check(self.turn));
+        // Outside check, only a king move, a move by a pinned piece or an
+        // en passant capture can expose the king. Keep the original move order.
+        moves.retain(|&mv| {
+            (sensitive & (1 << mv.from) == 0 && Some(mv.to) != self.en_passant)
+                || !self.after(mv).in_check(self.turn)
+        });
         moves
     }
 
@@ -338,7 +338,7 @@ impl Position {
 
     fn castling_moves(&self, from: u8, moves: &mut Vec<Move>) {
         let base = 8 * self.turn.back_rank();
-        if from != base + 4 || self.castling & (0xff << base) == 0 || self.in_check(self.turn) {
+        if from != base + 4 || self.castling & (0xff << base) == 0 {
             return;
         }
         for (rook, transit, to, empty) in [(7, 5, 6, 5..7), (0, 3, 2, 1..4)] {
@@ -393,6 +393,11 @@ impl Position {
     }
 
     fn in_check(&self, color: Color) -> bool {
+        self.king_and_pins(color) == u64::MAX
+    }
+
+    // Every move needs a legality test if the king is already in check.
+    fn king_and_pins(&self, color: Color) -> u64 {
         let king = self
             .board
             .iter()
@@ -403,43 +408,62 @@ impl Position {
             if offset(king, file, color.pawn_step())
                 .is_some_and(|square| self.board[square as usize] == Some((enemy, Pawn)))
             {
-                return true;
+                return u64::MAX;
             }
         }
         for (file, rank) in KNIGHT_STEPS {
             if offset(king, file, rank)
                 .is_some_and(|square| self.board[square as usize] == Some((enemy, Knight)))
             {
-                return true;
+                return u64::MAX;
             }
         }
+        let mut mask = 1_u64 << king;
         for (steps, slider) in [(ORTHOGONAL, Rook), (DIAGONAL, Bishop)] {
             for (file, rank) in steps {
+                let mut blocker = 0;
                 for distance in 1..=7 {
                     let Some(square) = offset(king, file * distance, rank * distance) else {
                         break;
                     };
-                    if let Some((attacker, piece)) = self.board[square as usize] {
-                        if attacker == enemy
-                            && (piece == slider
-                                || piece == Queen
-                                || (piece == King && distance == 1))
-                        {
-                            return true;
-                        }
-                        break;
+                    let Some((side, piece)) = self.board[square as usize] else {
+                        continue;
+                    };
+                    if side == color && blocker == 0 {
+                        blocker = 1_u64 << square;
+                        continue;
                     }
+                    if side == enemy
+                        && (piece == slider || piece == Queen || (piece == King && distance == 1))
+                    {
+                        if blocker == 0 {
+                            return u64::MAX;
+                        }
+                        mask |= blocker;
+                    }
+                    break;
                 }
             }
         }
-        false
+        mask
     }
 
-    fn repetition_key(&self, moves: &[Move]) -> Self {
+    // En passant only changes position identity if the capture is legal.
+    fn repetition_key(&self) -> Self {
         let mut key = self.clone();
-        if let Some(target) = self.en_passant {
-            let can_capture = moves.iter().any(|mv| {
-                mv.to == target && self.board[mv.from as usize] == Some((self.turn, Pawn))
+        if let Some(to) = self.en_passant {
+            let can_capture = [-1, 1].into_iter().any(|file| {
+                let Some(from) = offset(to, file, -self.turn.pawn_step()) else {
+                    return false;
+                };
+                self.board[from as usize] == Some((self.turn, Pawn))
+                    && !self
+                        .after(Move {
+                            from,
+                            to,
+                            promotion: None,
+                        })
+                        .in_check(self.turn)
             });
             if !can_capture {
                 key.en_passant = None;
@@ -500,6 +524,19 @@ mod tests {
                 .unwrap()
                 .position;
         assert_eq!(perft(&position, 3), 97_862);
+    }
+
+    #[test]
+    fn en_passant_cannot_expose_a_rook_attack() {
+        // Neither pawn is pinned, but capturing removes both from the fifth rank.
+        let game = Game::from_fen("8/8/8/r4pPK/8/8/8/4k3 w - f6 0 1").unwrap();
+        let moves = game.legal_moves();
+        assert!(moves.iter().any(|mv| mv.to_string() == "g5g6"));
+        assert!(!moves.iter().any(|mv| mv.to_string() == "g5f6"));
+        assert_eq!(game.position.repetition_key().en_passant, None);
+
+        let free = Game::from_fen("8/8/8/5pPK/8/8/8/4k3 w - f6 0 1").unwrap();
+        assert_eq!(free.position.repetition_key(), free.position);
     }
 
     #[test]

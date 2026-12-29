@@ -8,5 +8,5 @@ increment_ms = 100
 [stockfish]
 threads = 8
 hash_mb = 256
-# Fixed after the initial 10+0.1 calibration. Keep this opponent across runs.
-uci_elo = 2400
+# Same opponent for the before and after timed UCI benchmarks.
+uci_elo = 2600

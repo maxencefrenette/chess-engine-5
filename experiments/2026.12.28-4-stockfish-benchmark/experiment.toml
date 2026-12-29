@@ -1,0 +1,45 @@
+kind = "benchmark"
+checkpoint = "/data/chess/chess-engine-5/models/2026.12.28-1-two-layers-without-the-board-gate/treatment"
+
+[protocol]
+pairs = 600
+opening_book = "UHO_Lichess_4560_v1.epd"
+
+[protocol.clock]
+initial_ms = 10000
+increment_ms = 100
+
+[protocol.stockfish]
+threads = 8
+hash_mb = 256
+uci_elo = 2600
+
+[engine.search]
+exploration = 0.6499999761581421
+root_exploration = 1.399999976158142
+reuse_subtree = true
+policy_temperature = 2.0
+
+[engine.search.root_move]
+mode = "negamax"
+depth = 2
+blend = 0.699999988079071
+uncertainty = 2.0999999046325684
+
+[engine.search.first_play]
+mode = "parent"
+reduction = 0.12999999523162842
+root_reduction = 0.30000001192092896
+
+[engine.search.pending_value]
+mode = "loss"
+amount = 1.0
+
+[engine.uci]
+batch_size = 4
+
+[engine.uci.time_management]
+overhead_ms = 20
+base_fraction = 0.014
+ply_fraction = 0.00049
+increment_multiplier = 1.5

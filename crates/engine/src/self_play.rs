@@ -155,14 +155,12 @@ impl ActiveGame {
         let played =
             self.search
                 .choose_move(config.temperature, config.search.root_move, &mut self.rng);
-        let policy: Vec<_> = self.search.visits().collect();
-        let legal_moves: Vec<_> = policy.iter().map(|entry| entry.mv).collect();
         self.positions.push(
             Position::new(
                 ply,
-                self.game.snapshot(&legal_moves),
-                policy
-                    .into_iter()
+                self.game.snapshot(),
+                self.search
+                    .visits()
                     .map(|entry| {
                         (
                             entry.mv.packed(),

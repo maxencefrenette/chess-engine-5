@@ -142,11 +142,9 @@ impl Tree {
         };
         children
             .filter(|&child| !matches!(self.nodes[child].state, NodeState::Pending))
-            .max_by(|&left, &right| {
-                self.score(left, settings, parent_scale, first_play)
-                    .total_cmp(&self.score(right, settings, parent_scale, first_play))
-                    .then_with(|| right.cmp(&left))
-            })
+            .map(|i| (i, self.score(i, settings, parent_scale, first_play)))
+            .max_by(|(i, a), (j, b)| a.total_cmp(b).then_with(|| j.cmp(i)))
+            .map(|(i, _)| i)
     }
 
     fn score(

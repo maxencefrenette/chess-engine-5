@@ -13,10 +13,7 @@ pub(crate) type Input = ((chess_encoding::Board, bool), Vec<u16>);
 impl Leaf {
     pub(crate) fn input(&self) -> Input {
         (
-            (
-                self.game.snapshot(&self.moves),
-                self.game.turn() == Color::Black,
-            ),
+            (self.game.snapshot(), self.game.turn() == Color::Black),
             self.moves.iter().map(|mv| mv.packed()).collect(),
         )
     }

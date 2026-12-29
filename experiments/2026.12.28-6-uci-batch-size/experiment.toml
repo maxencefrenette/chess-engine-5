@@ -1,0 +1,15 @@
+kind = "improvement"
+clock = { initial_ms = 3000, increment_ms = 30 }
+screening = { mode = "gauntlet", pairs = 128, require_gain = true }
+
+[variants."8"]
+uci.batch_size = 8
+
+[variants."16"]
+uci.batch_size = 16
+
+[variants."32"]
+uci.batch_size = 32
+
+[variants."64"]
+uci.batch_size = 64

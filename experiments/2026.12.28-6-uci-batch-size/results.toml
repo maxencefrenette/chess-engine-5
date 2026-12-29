@@ -1,0 +1,284 @@
+git_revision = "9dd0617c3d6a87cab8770eb726b2035a915f9133"
+screening_seed = 4754454769801355721
+kind = "improvement"
+selected = "32"
+
+[screening]
+mode = "gauntlet"
+pairs = 128
+require_gain = true
+
+[variants.8]
+device = "cuda"
+seed = 4754454769801355721
+git_revision = "9dd0617c3d6a87cab8770eb726b2035a915f9133"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.28-6-uci-batch-size/variants/8"
+
+[variants.8.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants.8.comparison]
+verdict = "fixed"
+pairs = 128
+nElo = 165.90724748991028
+ci95 = [
+    123.17993951929265,
+    208.63455546052788,
+]
+wdl = [
+    118,
+    104,
+    34,
+]
+counts = [
+    2,
+    14,
+    36,
+    50,
+    26,
+]
+
+[variants.8.timed.clock]
+initial_ms = 3000
+increment_ms = 30
+
+[variants.8.timed.control]
+moves = 18695
+nodes = 38426876
+elapsed_ms = 1294407
+time_forfeits = 0
+crashes = 0
+illegal_moves = 0
+
+[variants.8.timed.candidate]
+moves = 18744
+nodes = 59996295
+elapsed_ms = 1295993
+time_forfeits = 0
+crashes = 0
+illegal_moves = 1
+
+[variants.16]
+device = "cuda"
+seed = 4754454769801355721
+git_revision = "9dd0617c3d6a87cab8770eb726b2035a915f9133"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.28-6-uci-batch-size/variants/16"
+
+[variants.16.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants.16.comparison]
+verdict = "fixed"
+pairs = 128
+nElo = 350.4064261988433
+ci95 = [
+    307.67911822822566,
+    393.1337341694609,
+]
+wdl = [
+    155,
+    91,
+    10,
+]
+counts = [
+    0,
+    3,
+    24,
+    54,
+    47,
+]
+
+[variants.16.timed.clock]
+initial_ms = 3000
+increment_ms = 30
+
+[variants.16.timed.control]
+moves = 17724
+nodes = 38009722
+elapsed_ms = 1256207
+time_forfeits = 0
+crashes = 0
+illegal_moves = 0
+
+[variants.16.timed.candidate]
+moves = 17798
+nodes = 84022310
+elapsed_ms = 1259092
+time_forfeits = 0
+crashes = 0
+illegal_moves = 0
+
+[variants.32]
+device = "cuda"
+seed = 4754454769801355721
+git_revision = "9dd0617c3d6a87cab8770eb726b2035a915f9133"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.28-6-uci-batch-size/variants/32"
+
+[variants.32.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants.32.comparison]
+verdict = "fixed"
+pairs = 128
+nElo = 425.67974120601474
+ci95 = [
+    382.9524332353971,
+    468.4070491766324,
+]
+wdl = [
+    157,
+    88,
+    11,
+]
+counts = [
+    0,
+    1,
+    17,
+    73,
+    37,
+]
+
+[variants.32.timed.clock]
+initial_ms = 3000
+increment_ms = 30
+
+[variants.32.timed.control]
+moves = 17543
+nodes = 38618825
+elapsed_ms = 1257093
+time_forfeits = 0
+crashes = 0
+illegal_moves = 0
+
+[variants.32.timed.candidate]
+moves = 17613
+nodes = 101381445
+elapsed_ms = 1259885
+time_forfeits = 0
+crashes = 0
+illegal_moves = 0
+
+[variants.64]
+device = "cuda"
+seed = 4754454769801355721
+git_revision = "9dd0617c3d6a87cab8770eb726b2035a915f9133"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.28-6-uci-batch-size/variants/64"
+
+[variants.64.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[variants.64.comparison]
+verdict = "fixed"
+pairs = 128
+nElo = 363.4970978932083
+ci95 = [
+    320.7697899225907,
+    406.22440586382595,
+]
+wdl = [
+    150,
+    100,
+    6,
+]
+counts = [
+    0,
+    3,
+    21,
+    61,
+    43,
+]
+
+[variants.64.timed.clock]
+initial_ms = 3000
+increment_ms = 30
+
+[variants.64.timed.control]
+moves = 17741
+nodes = 39210900
+elapsed_ms = 1258333
+time_forfeits = 0
+crashes = 0
+illegal_moves = 0
+
+[variants.64.timed.candidate]
+moves = 17819
+nodes = 118494500
+elapsed_ms = 1261646
+time_forfeits = 0
+crashes = 0
+illegal_moves = 0
+
+[confirmation]
+device = "cuda"
+seed = 2984823465059849867
+git_revision = "9dd0617c3d6a87cab8770eb726b2035a915f9133"
+kind = "improvement"
+artifacts = "/data/chess/chess-engine-5/models/2026.12.28-6-uci-batch-size/confirmation"
+
+[confirmation.effects]
+training = false
+inference = false
+changes_loss = false
+training_speed = false
+inference_speed = false
+
+[confirmation.comparison]
+verdict = "passed"
+pairs = 500
+nElo = 367.84300269502734
+ci95 = [
+    346.28755146000196,
+    389.3984539300526,
+]
+wdl = [
+    630,
+    323,
+    47,
+]
+counts = [
+    0,
+    9,
+    90,
+    210,
+    191,
+]
+
+[confirmation.timed.clock]
+initial_ms = 3000
+increment_ms = 30
+
+[confirmation.timed.control]
+moves = 69958
+nodes = 153296136
+elapsed_ms = 4917966
+time_forfeits = 0
+crashes = 0
+illegal_moves = 0
+
+[confirmation.timed.candidate]
+moves = 70251
+nodes = 400589937
+elapsed_ms = 4929918
+time_forfeits = 0
+crashes = 0
+illegal_moves = 0

@@ -204,10 +204,7 @@ mod tests {
         assert_eq!(second.game.turn(), Color::Black);
         assert_eq!(first.player(), 0);
         assert_eq!(second.player(), 1);
-        assert_eq!(
-            first.game.snapshot(&first.game.legal_moves()),
-            second.game.snapshot(&second.game.legal_moves())
-        );
+        assert_eq!(first.game.snapshot(), second.game.snapshot());
         let mv = first.game.legal_moves()[0];
         first.game.play_legal(mv);
         assert_eq!(second.game.turn(), Color::Black);
@@ -320,10 +317,7 @@ mod tests {
                         .unwrap();
                     assert_eq!(side, expected);
                     let actual = &group.games[0].as_ref().unwrap().game;
-                    assert_eq!(
-                        actual.snapshot(&actual.legal_moves()),
-                        expected_game.snapshot(&expected_game.legal_moves())
-                    );
+                    assert_eq!(actual.snapshot(), expected_game.snapshot());
                     assert_eq!(inputs.len(), 1);
                     predictions = inputs
                         .into_iter()
